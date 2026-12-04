@@ -18,6 +18,7 @@ export interface Analise {
   cor_hsv: number[]
   neutra: boolean
   confianca: Record<string, number>
+  imagem_recortada?: string | null
 }
 
 export interface Peca extends Analise {
@@ -56,6 +57,17 @@ export interface Look {
   score: number
   parcelas: Record<string, number>
   explicacao: string
+  pecas: PecaDoLook[]
+}
+
+export interface LookFavorito {
+  id: string
+  evento: string
+  evento_rotulo: string
+  formalidade_alvo: number
+  temperatura: number | null
+  explicacao: string
+  favoritado_em: string
   pecas: PecaDoLook[]
 }
 
@@ -138,6 +150,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ look_id, aprovado }),
     }),
+
+  listarFavoritos: () => requisitar<LookFavorito[]>('/favoritos'),
+
+  removerFavorito: (look_id: string) =>
+    requisitar<void>(`/favoritos/${look_id}`, { method: 'DELETE' }),
 
   metricas: () => requisitar<Record<string, number | null>>('/metricas'),
 }

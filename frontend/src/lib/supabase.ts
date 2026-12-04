@@ -14,15 +14,23 @@ export const supabase = createClient(url, chave, {
 })
 
 /** Envia a foto para o bucket privado, na pasta do próprio usuário. */
-export async function enviarFoto(arquivo: File, usuarioId: string): Promise<string> {
+export async function enviarFoto(
+  arquivo: File,
+  usuarioId: string,
+  sufixo = '',
+): Promise<string> {
   const extensao = arquivo.name.split('.').pop() ?? 'jpg'
-  const caminho = `${usuarioId}/${crypto.randomUUID()}.${extensao}`
+  const caminho = `${usuarioId}/${crypto.randomUUID()}${sufixo}.${extensao}`
   const { error } = await supabase.storage.from('pecas').upload(caminho, arquivo, {
     contentType: arquivo.type,
     upsert: false,
   })
   if (error) throw error
   return caminho
+}
+
+export function eFotoRecortada(caminho: string | null | undefined): boolean {
+  return Boolean(caminho && /-recorte\.(webp|png)$/i.test(caminho))
 }
 
 /**

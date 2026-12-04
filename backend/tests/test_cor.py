@@ -11,8 +11,10 @@ import pytest
 
 from app.services.cor import (
     cor_predominante,
+    descrever_hex,
     distancia_matiz,
     harmonia,
+    hex_para_rgb,
     hsv_para_hex,
     nomear,
     rgb_para_hsv,
@@ -121,3 +123,86 @@ def test_concordancia_de_genero_da_cor(nome, genero, esperado):
 def test_toda_categoria_tem_genero_valido():
     from app.services.taxonomia import CATEGORIAS
     assert all(c.genero in ("m", "f") for c in CATEGORIAS)
+
+
+# ------------------------------------------------------------ derivação por hex
+@pytest.mark.parametrize("hex_cor, nome_esperado, neutra_esperada", [
+    ("#0A0A0A", "preto", True),
+    ("#fafafa", "branco", True),
+    ("#808080", "cinza", True),
+    ("#d7c3a0", "bege", True),
+    ("#19234b", "marinho", True),
+    ("#dc1e1e", "vermelho", False),
+    ("#5a1010", "vinho", False),
+    ("#6e461e", "marrom", True),
+    ("#28a03c", "verde", False),
+])
+def test_descrever_hex(hex_cor, nome_esperado, neutra_esperada):
+    info = descrever_hex(hex_cor)
+    assert info["cor_hex"] == hex_cor.lower()
+    assert info["cor_nome"] == nome_esperado
+    assert info["neutra"] is neutra_esperada
+    assert len(info["cor_hsv"]) == 3
+
+
+@pytest.mark.parametrize("invalido", ["dc1e1e", "#fff", "#gggggg", ""])
+def test_hex_invalido_rejeitado(invalido):
+    with pytest.raises(ValueError, match="hexadecimal"):
+        hex_para_rgb(invalido)
+
+
+def test_registrar_e_atualizar_derivam_cor_pelo_hex(monkeypatch):
+    from pydantic import ValidationError
+
+    from app.auth import Usuario
+    from app.routers import pecas as rota_pecas
+    from app.schemas import PecaAtualizacao, PecaEntrada
+
+    gravados: list[dict] = []
+
+    class _TabelaFalsa:
+        def insert(self, linha):
+            gravados.append(linha)
+            self._ultimo = {**linha, "id": "p-1"}
+            return self
+
+        def update(self, campos):
+            gravados.append(campos)
+            self._ultimo = {"id": "p-1", "categoria": "camiseta", **campos}
+            return self
+
+        def eq(self, *_args):
+            return self
+
+        def execute(self):
+            return type("Resp", (), {"data": [self._ultimo]})()
+
+    class _ClienteFalso:
+        def table(self, _nome):
+            return _TabelaFalsa()
+
+    monkeypatch.setattr(rota_pecas, "como_usuario", lambda _u: _ClienteFalso())
+    monkeypatch.setattr(rota_pecas, "proximo_codigo", lambda _c, _uid: "CLO-000001")
+
+    usuario = Usuario(id="u-1", email="u@test.com", token="tok")
+    entrada = PecaEntrada(
+        categoria="camiseta",
+        papel="superior",
+        formalidade=2,
+        cor_hex="#1E5AC8",
+        cor_nome="nome-errado-digitado",
+        cor_hsv=[0.0, 0.0, 0.0],
+        neutra=True,
+    )
+    rota_pecas.registrar(entrada, usuario)
+    assert gravados[0]["cor_hex"] == "#1e5ac8"
+    assert gravados[0]["cor_nome"] == "azul"
+    assert gravados[0]["neutra"] is False
+    assert gravados[0]["cor_hsv"][0] > 200
+
+    rota_pecas.atualizar("p-1", PecaAtualizacao(cor_hex="#0a0a0a"), usuario)
+    assert gravados[1]["cor_nome"] == "preto"
+    assert gravados[1]["neutra"] is True
+
+    with pytest.raises(ValidationError):
+        PecaEntrada(categoria="camiseta", papel="superior", formalidade=2, cor_hex="azul")

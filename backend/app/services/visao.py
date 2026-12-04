@@ -17,12 +17,13 @@ de dependências.
 
 from __future__ import annotations
 
+import base64
 import functools
 import io
 import logging
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 
 from . import cor as servico_cor
 from .taxonomia import ATRIBUTOS, CATEGORIAS, Categoria
@@ -30,6 +31,7 @@ from .taxonomia import ATRIBUTOS, CATEGORIAS, Categoria
 log = logging.getLogger(__name__)
 
 LADO_MAXIMO = 1024          # redimensiona antes de processar: acelera tudo
+LADO_RECORTE = 800          # tamanho máximo do recorte transparente enviado ao cliente
 NITIDEZ_MINIMA = 40.0       # variância do laplaciano; abaixo disso a foto está borrada
 AREA_MINIMA_PECA = 0.03     # a peça precisa ocupar ao menos 3% do quadro
 
@@ -46,7 +48,7 @@ def carregar(dados: bytes) -> Image.Image:
     except Exception as exc:                     # noqa: BLE001
         raise FotoInvalida("Arquivo de imagem inválido ou corrompido.") from exc
 
-    img = img.convert("RGB")
+    img = ImageOps.exif_transpose(img).convert("RGB")
     if max(img.size) > LADO_MAXIMO:
         escala = LADO_MAXIMO / max(img.size)
         img = img.resize((round(img.width * escala), round(img.height * escala)),
@@ -97,6 +99,33 @@ def segmentar(img: Image.Image) -> tuple[Image.Image, np.ndarray]:
             "com a peça ocupando a maior parte do quadro."
         )
     return recortada, mascara
+
+
+def preparar_recorte(recortada: Image.Image) -> str:
+    """Recorta margens transparentes da peça e devolve data URL WebP RGBA."""
+    rgba = recortada.convert("RGBA")
+    bbox = rgba.getchannel("A").point(lambda a: 255 if a > 20 else 0).getbbox()
+    if bbox:
+        margem = max(4, round(max(bbox[2] - bbox[0], bbox[3] - bbox[1]) * 0.03))
+        caixa = (
+            max(0, bbox[0] - margem),
+            max(0, bbox[1] - margem),
+            min(rgba.width, bbox[2] + margem),
+            min(rgba.height, bbox[3] + margem),
+        )
+        rgba = rgba.crop(caixa)
+
+    if max(rgba.size) > LADO_RECORTE:
+        escala = LADO_RECORTE / max(rgba.size)
+        rgba = rgba.resize(
+            (max(1, round(rgba.width * escala)), max(1, round(rgba.height * escala))),
+            Image.LANCZOS,
+        )
+
+    buf = io.BytesIO()
+    rgba.save(buf, format="WEBP", quality=88, method=4)
+    b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+    return f"data:image/webp;base64,{b64}"
 
 
 # --------------------------------------------------------- 3. classificação
@@ -172,22 +201,56 @@ def atributos(img: Image.Image) -> dict[str, str]:
 
 
 # ------------------------------------------------------------ 4. orquestração
+def _mascara_central(img: Image.Image) -> np.ndarray:
+    """Recorte central simples usado quando `rembg` não está instalado localmente."""
+    h, w = img.height, img.width
+    mascara = np.zeros((h, w), dtype=bool)
+    mascara[h // 6 : h - h // 6, w // 6 : w - w // 6] = True
+    return mascara
+
+
 def analisar(dados: bytes) -> dict:
     """Pipeline completo. Devolve tudo o que a tela de confirmação precisa.
 
     Nada aqui é gravado: o usuário confirma ou corrige antes de virar peça, que é
-    o que a operação 6.2.2 do Documento de Visão descreve.
+    o que a operação 6.2.2 do Documento de Visão descreve. Se os pacotes opcionais
+    de visão pesada (`rembg`/`torch`) não estiverem instalados no ambiente local,
+    extrai a cor real da foto via k-means e devolve uma categoria inicial para
+    confirmação manual na tela.
     """
     img = carregar(dados)
     validar(img)
 
-    recortada, mascara = segmentar(img)
-    rgb = np.asarray(recortada)[:, :, :3]
-    pixels = rgb[mascara]
+    imagem_recortada: str | None = None
+    try:
+        recortada, mascara = segmentar(img)
+        rgb = np.asarray(recortada)[:, :, :3]
+        pixels = rgb[mascara]
+        imagem_recortada = preparar_recorte(recortada)
+        alvo_clip: Image.Image = recortada
+    except ModuleNotFoundError as exc:
+        log.warning(
+            "rembg ausente (%s); seguindo sem remoção de fundo.",
+            exc,
+        )
+        rgb = np.asarray(img)
+        pixels = rgb[_mascara_central(img)]
+        alvo_clip = img
 
-    categoria, confianca = classificar(recortada)
+    try:
+        categoria, confianca = classificar(alvo_clip)
+        atrs = atributos(alvo_clip)
+    except ModuleNotFoundError as exc:
+        log.warning(
+            "Pacote opcional de classificação ausente (%s); usando confirmação manual.",
+            exc,
+        )
+        categoria = CATEGORIAS[0]
+        confianca = {categoria.chave: 0.0}
+        atrs = {"manga": "curta", "estampa": "lisa"}
+
     h, s, v = servico_cor.cor_predominante(pixels)
-    nome_cor, neutra = servico_cor.nomear(h, s, v)
+    cor = servico_cor.descrever_hex(servico_cor.hsv_para_hex(h, s, v))
 
     return {
         "categoria": categoria.chave,
@@ -197,10 +260,8 @@ def analisar(dados: bytes) -> dict:
         "temp_min": categoria.temp_min,
         "temp_max": categoria.temp_max,
         "resiste_chuva": categoria.resiste_chuva,
-        "atributos": atributos(recortada),
-        "cor_nome": nome_cor,
-        "cor_hex": servico_cor.hsv_para_hex(h, s, v),
-        "cor_hsv": [round(h, 2), round(s, 4), round(v, 4)],
-        "neutra": neutra,
+        "atributos": atrs,
+        **cor,
         "confianca": confianca,
+        "imagem_recortada": imagem_recortada,
     }

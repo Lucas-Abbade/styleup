@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 520" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="bg2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#8C8474" />
+      <stop offset="100%" stop-color="#4A453B" />
+    </linearGradient>
+  </defs>
+  <rect width="400" height="520" fill="url(#bg2)" />
+  <circle cx="90" cy="120" r="150" fill="#EAE6DC" opacity="0.2" />
+  <!-- Linen Shirt + Tailored Trousers + Loafer -->
+  <rect x="75" y="70" width="165" height="190" rx="18" fill="#F3EFE6" />
+  <line x1="157" y1="70" x2="157" y2="260" stroke="#D8D2C5" stroke-width="3" />
+  <rect x="180" y="195" width="145" height="205" rx="16" fill="#3B3832" />
+  <rect x="85" y="335" width="125" height="64" rx="20" fill="#594433" />
+  <linearGradient id="bot2" x1="0" y1="0.45" x2="0" y2="1">
+    <stop offset="0%" stop-color="#1C1A16" stop-opacity="0" />
+    <stop offset="100%" stop-color="#1C1A16" stop-opacity="0.88" />
+  </linearGradient>
+  <rect width="400" height="520" fill="url(#bot2)" />
+</svg>

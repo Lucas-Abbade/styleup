@@ -11,6 +11,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 Papel = Literal["superior", "inferior", "calcado", "sobreposicao"]
+HEX_PATTERN = r"^#[0-9a-fA-F]{6}$"
 
 
 # --------------------------------------------------------------- 6.2 análise
@@ -29,6 +30,7 @@ class AnaliseFoto(BaseModel):
     cor_hsv: list[float]
     neutra: bool
     confianca: dict[str, float] = {}
+    imagem_recortada: str | None = None
 
 
 class PecaEntrada(BaseModel):
@@ -36,9 +38,9 @@ class PecaEntrada(BaseModel):
     categoria: str
     papel: Papel
     formalidade: int = Field(ge=1, le=5)
-    cor_nome: str
-    cor_hex: str
-    cor_hsv: list[float]
+    cor_hex: str = Field(pattern=HEX_PATTERN)
+    cor_nome: str | None = None
+    cor_hsv: list[float] | None = None
     neutra: bool = False
     temp_min: float = 0
     temp_max: float = 45
@@ -52,13 +54,14 @@ class PecaAtualizacao(BaseModel):
     categoria: str | None = None
     papel: Papel | None = None
     formalidade: int | None = Field(default=None, ge=1, le=5)
-    cor_nome: str | None = None
-    cor_hex: str | None = None
+    cor_hex: str | None = Field(default=None, pattern=HEX_PATTERN)
     disponivel: bool | None = None
     atributos: dict[str, str] | None = None
 
 
 class PecaSaida(PecaEntrada):
+    cor_nome: str
+    cor_hsv: list[float]
     id: str
     codigo: str
     disponivel: bool
@@ -122,3 +125,14 @@ class FeedbackEntrada(BaseModel):
 class FeedbackSaida(BaseModel):
     registrado: bool
     pesos: dict[str, float]
+
+
+class LookFavoritoSaida(BaseModel):
+    id: str
+    evento: str
+    evento_rotulo: str
+    formalidade_alvo: int
+    temperatura: float | None = None
+    explicacao: str
+    favoritado_em: str
+    pecas: list[PecaDoLook]

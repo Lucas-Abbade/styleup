@@ -14,8 +14,11 @@ Duas responsabilidades separadas de propósito:
 from __future__ import annotations
 
 import colorsys
+import re
 
 import numpy as np
+
+HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 # ------------------------------------------------------------------- nomes
 # Faixas de matiz (graus). A ordem importa: a primeira faixa que contém o matiz
@@ -59,6 +62,27 @@ def hsv_para_hex(h: float, s: float, v: float) -> str:
     return "#{:02x}{:02x}{:02x}".format(round(r * 255), round(g * 255), round(b * 255))
 
 
+def hex_para_rgb(cor_hex: str) -> tuple[int, int, int]:
+    """Converte '#rrggbb' em (r, g, b) 0-255."""
+    if not HEX_RE.fullmatch(cor_hex):
+        raise ValueError(f"código hexadecimal inválido: {cor_hex!r}")
+    return int(cor_hex[1:3], 16), int(cor_hex[3:5], 16), int(cor_hex[5:7], 16)
+
+
+def descrever_hex(cor_hex: str) -> dict:
+    """Deriva nome, HSV e neutralidade a partir do código hexadecimal."""
+    r, g, b = hex_para_rgb(cor_hex)
+    h, s, v = rgb_para_hsv(r, g, b)
+    nome_cor, neutra = nomear(h, s, v)
+    return {
+        "cor_hex": cor_hex.lower(),
+        "cor_nome": nome_cor,
+        "cor_hsv": [round(h, 2), round(s, 4), round(v, 4)],
+        "neutra": neutra,
+    }
+
+
+# Limiares espelhados em frontend/src/lib/cor.ts para prévia instantânea.
 def nomear(h: float, s: float, v: float) -> tuple[str, bool]:
     """Devolve (nome em português, é neutra).
 

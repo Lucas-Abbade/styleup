@@ -10,6 +10,15 @@ create table if not exists public.perfis (
   criado_em   timestamptz not null default now()
 );
 
+-- ---------------------------------------------------------- personalização
+-- Pesos do score por usuário. Começam iguais ao padrão e são ajustados pelo M6.
+create table if not exists public.preferencias (
+  usuario_id  uuid primary key references auth.users (id) on delete cascade,
+  pesos       jsonb not null default
+              '{"ocasiao":0.30,"clima":0.25,"cor":0.20,"estilo":0.15,"variedade":0.10}'::jsonb,
+  atualizado  timestamptz not null default now()
+);
+
 -- cria o perfil automaticamente a cada novo usuário do Supabase Auth
 create or replace function public.handle_new_user()
 returns trigger
@@ -60,11 +69,20 @@ create table if not exists public.pecas (
 
 create index if not exists pecas_usuario_idx on public.pecas (usuario_id, papel, disponivel);
 
--- gera CLO-000001 por usuário
+-- gera CLO-000001 por usuário (usa o maior sufixo numérico para suportar exclusões)
 create or replace function public.proximo_codigo_peca(p_usuario uuid)
-returns text language sql stable as $$
-  select 'CLO-' || lpad((count(*) + 1)::text, 6, '0')
-  from public.pecas where usuario_id = p_usuario;
+returns text
+language sql
+stable
+set search_path = public
+as $$
+  select 'CLO-' || lpad(
+    (coalesce(max(nullif(regexp_replace(codigo, '\D', '', 'g'), '')::int), 0) + 1)::text,
+    6,
+    '0'
+  )
+  from public.pecas
+  where usuario_id = p_usuario;
 $$;
 
 -- ---------------------------------------------------------------- contexto
@@ -112,15 +130,6 @@ create table if not exists public.feedback (
   aprovado    boolean not null,
   criado_em   timestamptz not null default now(),
   unique (usuario_id, look_id)
-);
-
--- ---------------------------------------------------------- personalização
--- Pesos do score por usuário. Começam iguais ao padrão e são ajustados pelo M6.
-create table if not exists public.preferencias (
-  usuario_id  uuid primary key references auth.users (id) on delete cascade,
-  pesos       jsonb not null default
-              '{"ocasiao":0.30,"clima":0.25,"cor":0.20,"estilo":0.15,"variedade":0.10}'::jsonb,
-  atualizado  timestamptz not null default now()
 );
 
 -- --------------------------------------------------- métricas de avaliação

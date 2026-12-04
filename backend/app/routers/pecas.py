@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from postgrest.exceptions import APIError
 
 from ..auth import Usuario, usuario_atual
 from ..db import como_usuario, proximo_codigo
 from ..schemas import AnaliseFoto, PecaAtualizacao, PecaEntrada
+from ..services import cor as servico_cor
 from ..services import visao
 from ..services.taxonomia import CATEGORIAS, POR_CHAVE
 
@@ -62,13 +64,21 @@ async def analisar(
 def registrar(entrada: PecaEntrada, usuario: Usuario = Depends(usuario_atual)):
     """6.2.2 — registro da peça com identificador único."""
     cliente = como_usuario(usuario)
-    codigo = proximo_codigo(cliente, usuario.id)
+    base = {**entrada.model_dump(), **servico_cor.descrever_hex(entrada.cor_hex)}
 
-    linha = entrada.model_dump()
-    linha.update(usuario_id=usuario.id, codigo=codigo, revisada=True)
-
-    resposta = cliente.table("pecas").insert(linha).execute()
-    return _com_rotulo(resposta.data[0])
+    for tentativa in range(2):
+        codigo = proximo_codigo(cliente, usuario.id)
+        linha = {**base, "usuario_id": usuario.id, "codigo": codigo, "revisada": True}
+        try:
+            resposta = cliente.table("pecas").insert(linha).execute()
+            return _com_rotulo(resposta.data[0])
+        except APIError as exc:
+            if exc.code == "23505" and tentativa == 0:
+                continue
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                "Conflito ao gerar o código da peça. Tente novamente.",
+            ) from exc
 
 
 @router.get("")
@@ -100,6 +110,8 @@ def atualizar(peca_id: str, mudancas: PecaAtualizacao,
     campos = {k: v for k, v in mudancas.model_dump().items() if v is not None}
     if not campos:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Nada para atualizar.")
+    if "cor_hex" in campos:
+        campos.update(servico_cor.descrever_hex(campos["cor_hex"]))
 
     resposta = (como_usuario(usuario).table("pecas")
                 .update(campos).eq("id", peca_id).execute())

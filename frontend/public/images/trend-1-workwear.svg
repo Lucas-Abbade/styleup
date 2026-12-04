@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 520" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="bg1" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#3A411C" />
+      <stop offset="100%" stop-color="#1E220F" />
+    </linearGradient>
+    <linearGradient id="shirt1" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#6A7634" />
+      <stop offset="100%" stop-color="#444C20" />
+    </linearGradient>
+  </defs>
+  <rect width="400" height="520" fill="url(#bg1)" />
+  <circle cx="310" cy="110" r="140" fill="#8A964B" opacity="0.22" />
+  <!-- Editorial flat-lay silhouette: Overshirt + Chino + Sneaker -->
+  <rect x="75" y="65" width="165" height="195" rx="18" fill="url(#shirt1)" stroke="#8B984E" stroke-width="1.5" />
+  <rect x="100" y="95" width="45" height="52" rx="6" fill="#363D18" opacity="0.6" />
+  <rect x="185" y="190" width="145" height="210" rx="16" fill="#D5CFC0" />
+  <line x1="257" y1="245" x2="257" y2="395" stroke="#ACA595" stroke-width="3" />
+  <rect x="85" y="340" width="125" height="68" rx="22" fill="#F5F2EB" />
+  <rect x="85" y="390" width="125" height="16" rx="6" fill="#B5AFA2" />
+  <rect width="400" height="520" fill="url(#bg1)" opacity="0.18" />
+  <linearGradient id="bot1" x1="0" y1="0.45" x2="0" y2="1">
+    <stop offset="0%" stop-color="#14160C" stop-opacity="0" />
+    <stop offset="100%" stop-color="#14160C" stop-opacity="0.9" />
+  </linearGradient>
+  <rect width="400" height="520" fill="url(#bot1)" />
+</svg>

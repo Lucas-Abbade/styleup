@@ -17,6 +17,7 @@ from jwt import PyJWKClient
 from .config import config
 
 esquema = HTTPBearer(auto_error=False)
+TOLERANCIA_RELOGIO_SEG = 60  # tolera pequeno desvio entre relógio local e Supabase Auth
 
 
 class Usuario:
@@ -28,7 +29,6 @@ class Usuario:
 
 @lru_cache(maxsize=1)
 def _jwks() -> PyJWKClient:
-    print("DEBUG url:", repr(config.supabase_url), flush=True)  # apagar depois
     return PyJWKClient(f"{config.supabase_url}/auth/v1/.well-known/jwks.json")
 
 
@@ -50,8 +50,13 @@ def usuario_atual(
     token = credencial.credentials
     try:
         chave, algoritmos = _chave_e_algoritmos(token)
-        dados = jwt.decode(token, chave, algorithms=algoritmos,
-                           audience="authenticated")
+        dados = jwt.decode(
+            token,
+            chave,
+            algorithms=algoritmos,
+            audience="authenticated",
+            leeway=TOLERANCIA_RELOGIO_SEG,
+        )
     except jwt.ExpiredSignatureError:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sessão expirada.")
     except jwt.PyJWTError as exc:

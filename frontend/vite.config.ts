@@ -14,8 +14,8 @@ export default defineConfig({
         name: 'StyleUp',
         short_name: 'StyleUp',
         description: 'Seu guarda-roupa catalogado por foto, com sugestões de look.',
-        theme_color: '#1c1917',
-        background_color: '#fafaf9',
+        theme_color: '#4A5320',
+        background_color: '#F5F2EB',
         display: 'standalone',
         start_url: '/',
         icons: [
