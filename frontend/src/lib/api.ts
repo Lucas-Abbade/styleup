@@ -1,24 +1,8 @@
-// Cliente da API do StyleUp. Toda chamada leva o JWT da sessão atual.
-import { API_URL } from './config'
-import { sair, tokenAtual } from './sessao'
+import { supabase } from './supabase'
+
+const BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
 
 export type Papel = 'superior' | 'inferior' | 'calcado' | 'sobreposicao' | 'acessorio'
-
-export interface Peca {
-  id: string
-  codigo: string
-  papel: Papel
-  categoria: string
-  rotulo: string
-  cor_nome: string
-  cor_hex: string
-  cor_hsv: number[]
-  neutra: boolean
-  formalidade: number
-  disponivel: boolean
-  imagem_path: string | null
-  atributos: Record<string, string>
-}
 
 export interface Analise {
   categoria: string
@@ -34,11 +18,19 @@ export interface Analise {
   cor_hsv: number[]
   neutra: boolean
   confianca: Record<string, number>
-  confianca_baixa: boolean
-  recorte: string | null
+  imagem_recortada?: string | null
 }
 
-export interface Categoria {
+export interface Peca extends Analise {
+  id: string
+  codigo: string
+  disponivel: boolean
+  imagem_path: string | null
+  criado_em: string
+}
+
+/** Entrada do catálogo de categorias. Note `chave`, não `categoria`. */
+export interface CategoriaTaxonomia {
   chave: string
   rotulo: string
   papel: Papel
@@ -46,12 +38,6 @@ export interface Categoria {
   temp_min: number
   temp_max: number
   resiste_chuva: boolean
-}
-
-export interface Cor {
-  nome: string
-  hex: string
-  neutra: boolean
 }
 
 export interface PecaDoLook {
@@ -70,191 +56,213 @@ export interface Look {
   posicao: number
   score: number
   parcelas: Record<string, number>
-  titulo: string
-  resumo: string
   explicacao: string
-  salvo: boolean
-  aprovado: boolean | null
   pecas: PecaDoLook[]
 }
 
-export interface Contexto {
+export interface LookFavorito {
   id: string
   evento: string
   evento_rotulo: string
-  estilo: string | null
+  formalidade_alvo: number
   temperatura: number | null
-  sensacao: number | null
-  chuva_prob: number | null
-  clima_automatico: boolean
-  entendido: string[]
+  explicacao: string
+  favoritado_em: string
+  pecas: PecaDoLook[]
 }
 
 export interface Recomendacao {
-  contexto: Contexto
+  contexto: {
+    id: string
+    evento: string
+    formalidade_alvo: number
+    temperatura: number | null
+    sensacao: number | null
+    chuva_prob: number | null
+    clima_automatico: boolean
+  }
   looks: Look[]
-  avisos: string[]
 }
 
-export interface Pedido {
-  evento?: string
-  texto?: string
-  estilo?: string
-  inspiracao?: string
-  temperatura?: number
-  latitude?: number
-  longitude?: number
-}
-
-export interface Inspiracao {
+export interface Evento {
   chave: string
   rotulo: string
-  icone: string
+  formalidade: number
 }
 
-export interface Consentimento {
+export interface ConsentimentoStatus {
   versao_vigente: string
   aceito: boolean
   aceito_em: string | null
+  versao_aceita: string | null
   localizacao: boolean
   exigido: boolean
 }
 
-export interface Perfil {
+export interface PerfilApi {
   id: string
   nome: string | null
-  email: string | null
-  consentimento: Consentimento
-  pesos: Record<string, number>
+  consentimento: ConsentimentoStatus
 }
 
-export interface Termo {
+export interface TermoLGPD {
   versao: string
   titulo: string
   resumo: string
-  controlador: string
-  contato: string
-  secoes: { titulo: string; itens: string[] }[]
-  finalidades: { chave: string; obrigatoria: boolean; rotulo: string }[]
+  secoes: Array<{ titulo: string; itens: string[] }>
+  finalidades: Array<{ chave: string; obrigatoria: boolean; rotulo: string }>
 }
 
-export interface Metricas {
-  consultas: number
-  consultas_avaliadas: number
-  looks_mostrados: number
-  looks_aprovados: number
-  hit_rate_3: number | null
-  precision_3: number | null
+const FORMALIDADE_EVENTO: Record<string, number> = {
+  academia: 1,
+  casual: 2,
+  viagem: 2,
+  trabalho: 3,
+  festa: 4,
+  formal: 5,
 }
 
-export class ErroApi extends Error {
-  constructor(
-    public status: number,
-    public codigo: string,
-    mensagem: string,
-    public extras: Record<string, unknown> = {},
-  ) {
-    super(mensagem)
+/** Toda chamada leva o token do Supabase; é ele que a RLS usa no banco. */
+async function requisitar<T>(caminho: string, init: RequestInit = {}): Promise<T> {
+  const { data } = await supabase.auth.getSession()
+  const token = data.session?.access_token
+  if (!token) throw new Error('Sessão expirada. Entre novamente.')
+
+  const cabecalhos = new Headers(init.headers)
+  cabecalhos.set('Authorization', `Bearer ${token}`)
+  if (init.body && !(init.body instanceof FormData)) {
+    cabecalhos.set('Content-Type', 'application/json')
   }
+
+  const resposta = await fetch(`${BASE}${caminho}`, { ...init, headers: cabecalhos })
+  if (!resposta.ok) {
+    const corpo = await resposta.json().catch(() => ({}))
+    const mensagem =
+      corpo?.erro?.mensagem ??
+      (typeof corpo?.detail === 'string' ? corpo.detail : null) ??
+      `Falha na requisição (${resposta.status})`
+    throw new Error(mensagem)
+  }
+  return resposta.status === 204 ? (undefined as T) : resposta.json()
 }
-
-/** Aviso global: o backend disse que falta aceitar o termo. */
-export const EVENTO_CONSENTIMENTO = 'styleup:consentimento'
-
-async function requisitar<T>(caminho: string, opcoes: RequestInit = {}): Promise<T> {
-  const token = await tokenAtual()
-  const cabecalhos: Record<string, string> = { ...(opcoes.headers as Record<string, string>) }
-  if (token) cabecalhos.Authorization = `Bearer ${token}`
-  if (opcoes.body && !(opcoes.body instanceof FormData)) {
-    cabecalhos['Content-Type'] = 'application/json'
-  }
-
-  let resposta: Response
-  try {
-    resposta = await fetch(`${API_URL}${caminho}`, { ...opcoes, headers: cabecalhos })
-  } catch {
-    throw new ErroApi(0, 'sem_conexao',
-      'Não foi possível falar com o servidor. Verifique a internet e tente de novo.')
-  }
-
-  if (resposta.ok) {
-    return resposta.status === 204 ? (undefined as T) : ((await resposta.json()) as T)
-  }
-
-  const corpo = (await resposta.json().catch(() => ({}))) as Record<string, unknown>
-  const codigo = (corpo.codigo as string) ?? 'erro'
-  const mensagem =
-    (corpo.erro as string) ?? (corpo.detail as string) ?? `Erro ${resposta.status}. Tente de novo.`
-  if (codigo === 'consentimento_pendente') {
-    window.dispatchEvent(new Event(EVENTO_CONSENTIMENTO))
-  }
-  if (resposta.status === 401 && (codigo === 'sessao_expirada' || codigo === 'token_invalido')) {
-    void sair()
-  }
-  throw new ErroApi(resposta.status, codigo, mensagem, corpo)
-}
-
-const json = (corpo: unknown) => JSON.stringify(corpo)
 
 export const api = {
-  // catálogos
-  taxonomia: () => requisitar<Categoria[]>('/pecas/taxonomia'),
-  cores: () => requisitar<Cor[]>('/pecas/cores'),
-  inspiracoes: () => requisitar<Inspiracao[]>('/inspiracoes'),
+  taxonomia: () => requisitar<CategoriaTaxonomia[]>('/pecas/taxonomia'),
+  eventos: () => requisitar<Evento[]>('/eventos'),
 
-  // guarda-roupa
-  listarPecas: () => requisitar<Peca[]>('/pecas'),
-  analisar(arquivo: Blob) {
-    const form = new FormData()
-    form.append('foto', arquivo, 'foto.jpg')
-    return requisitar<Analise>('/pecas/analisar', { method: 'POST', body: form })
+  lerPerfil: () => requisitar<PerfilApi>('/perfil'),
+
+  lerTermo: async (): Promise<TermoLGPD> => {
+    const resposta = await fetch(`${BASE}/perfil/termo`)
+    if (!resposta.ok) throw new Error('Não foi possível carregar o termo de uso.')
+    return resposta.json()
   },
-  registrarPeca: (peca: Record<string, unknown>) =>
-    requisitar<Peca>('/pecas', { method: 'POST', body: json(peca) }),
+
+  aceitarConsentimento: (versao: string, localizacao: boolean) =>
+    requisitar<ConsentimentoStatus>('/perfil/consentimento', {
+      method: 'POST',
+      body: JSON.stringify({ versao, localizacao }),
+    }),
+
+  analisarFoto: async (arquivo: File): Promise<Analise> => {
+    const corpo = new FormData()
+    corpo.append('foto', arquivo)
+    const dados = await requisitar<Analise & { recorte?: string | null }>('/pecas/analisar', {
+      method: 'POST',
+      body: corpo,
+    })
+    return {
+      ...dados,
+      imagem_recortada: dados.imagem_recortada ?? dados.recorte ?? null,
+    }
+  },
+
+  registrarPeca: (peca: Partial<Analise> & { imagem_path?: string }) =>
+    requisitar<Peca>('/pecas', { method: 'POST', body: JSON.stringify(peca) }),
+
+  listarPecas: (filtros: Record<string, string> = {}) => {
+    const q = new URLSearchParams(filtros).toString()
+    return requisitar<Peca[]>(`/pecas${q ? `?${q}` : ''}`)
+  },
+
   atualizarPeca: (id: string, mudancas: Record<string, unknown>) =>
-    requisitar<Peca>(`/pecas/${id}`, { method: 'PATCH', body: json(mudancas) }),
-  removerPeca: (id: string) => requisitar<void>(`/pecas/${id}`, { method: 'DELETE' }),
+    requisitar<Peca>(`/pecas/${id}`, { method: 'PATCH', body: JSON.stringify(mudancas) }),
 
-  // looks
-  recomendar: (pedido: Pedido) =>
-    requisitar<Recomendacao>('/recomendacoes', { method: 'POST', body: json(pedido) }),
-  feedback: (lookId: string, aprovado: boolean) =>
-    requisitar<{ registrado: boolean }>('/feedback', {
+  removerPeca: (id: string) =>
+    requisitar<void>(`/pecas/${id}`, { method: 'DELETE' }),
+
+  recomendar: (contexto: {
+    evento: string
+    latitude?: number
+    longitude?: number
+    temperatura?: number
+  }) =>
+    requisitar<Recomendacao>('/recomendacoes', {
       method: 'POST',
-      body: json({ look_id: lookId, aprovado }),
+      body: JSON.stringify(contexto),
     }),
-  salvarLook: (lookId: string, salvo: boolean) =>
-    requisitar<{ salvo: boolean }>(`/looks/${lookId}/salvo`, {
-      method: 'PUT',
-      body: json({ salvo }),
-    }),
-  looksSalvos: () => requisitar<Look[]>('/looks?salvos=true'),
-  metricas: () => requisitar<Metricas>('/metricas'),
 
-  // perfil e privacidade
-  perfil: () => requisitar<Perfil>('/perfil'),
-  atualizarNome: (nome: string) =>
-    requisitar<Perfil>('/perfil', { method: 'PUT', body: json({ nome }) }),
-  termo: () => requisitar<Termo>('/perfil/termo'),
-  aceitarTermo: (versao: string, localizacao: boolean) =>
-    requisitar<Consentimento>('/perfil/consentimento', {
-      method: 'POST',
-      body: json({ versao, localizacao }),
-    }),
-  revogarTermo: () =>
-    requisitar<Consentimento>('/perfil/consentimento', { method: 'DELETE' }),
-  exportarDados: () => requisitar<Record<string, unknown>>('/perfil/exportar'),
-  excluirConta: (confirmacao: string) =>
-    requisitar<{ excluida: boolean }>('/perfil', { method: 'DELETE', body: json({ confirmacao }) }),
-
-  // só no modo demonstração: o backend faz o papel do Storage
-  enviarFotoDemo(arquivo: Blob) {
-    const form = new FormData()
-    form.append('foto', arquivo, 'peca.webp')
-    return requisitar<{ caminho: string }>('/demo/fotos', { method: 'POST', body: form })
+  enviarFeedback: async (look_id: string, aprovado: boolean) => {
+    const resultado = await requisitar<{ registrado: boolean; pesos: Record<string, number> }>(
+      '/feedback',
+      {
+        method: 'POST',
+        body: JSON.stringify({ look_id, aprovado }),
+      },
+    )
+    if (aprovado) {
+      await requisitar(`/looks/${look_id}/salvo`, {
+        method: 'PUT',
+        body: JSON.stringify({ salvo: true }),
+      }).catch(() => {})
+    }
+    return resultado
   },
+
+  listarFavoritos: async (): Promise<LookFavorito[]> => {
+    const lista = await requisitar<
+      Array<{
+        id: string
+        evento?: string | null
+        titulo?: string
+        explicacao?: string
+        criado_em?: string | null
+        pecas?: PecaDoLook[]
+      }>
+    >('/looks?salvos=true')
+    return lista.map((l) => {
+      const evento = l.evento ?? 'casual'
+      return {
+        id: l.id,
+        evento,
+        evento_rotulo: l.titulo || evento,
+        formalidade_alvo: FORMALIDADE_EVENTO[evento] ?? 2,
+        temperatura: null,
+        explicacao: l.explicacao ?? '',
+        favoritado_em: l.criado_em ?? '',
+        pecas: l.pecas ?? [],
+      }
+    })
+  },
+
+  removerFavorito: async (look_id: string): Promise<void> => {
+    await requisitar(`/looks/${look_id}/salvo`, {
+      method: 'PUT',
+      body: JSON.stringify({ salvo: false }),
+    })
+  },
+
+  metricas: () => requisitar<Record<string, number | null>>('/metricas'),
 }
 
-export function mensagemDe(erro: unknown): string {
-  return erro instanceof Error ? erro.message : 'Algo deu errado. Tente de novo.'
+/** Geolocalização opcional: se o usuário negar, o contexto segue sem clima. */
+export function posicaoAtual(): Promise<GeolocationCoordinates | null> {
+  return new Promise((resolve) => {
+    if (!navigator.geolocation) return resolve(null)
+    navigator.geolocation.getCurrentPosition(
+      (p) => resolve(p.coords),
+      () => resolve(null),
+      { timeout: 5000, maximumAge: 600_000 },
+    )
+  })
 }

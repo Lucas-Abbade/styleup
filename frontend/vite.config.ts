@@ -3,22 +3,19 @@ import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
 // O PWA é o que atende ao RNF06 (instalável no celular) e ao RNF09 (consulta ao
-// guarda-roupa a partir de cache local).
+// guarda-roupa a partir de cache local). O cache de rede cobre justamente a
+// listagem de peças; recomendação e upload continuam exigindo conexão.
 export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      // "prompt", não "autoUpdate": uma atualização automática recarrega a aba
-      // e descarta o formulário de cadastro que o usuário estiver preenchendo.
-      registerType: 'prompt',
-      includeAssets: ['favicon.svg', 'icone-192.png', 'icone-512.png'],
+      registerType: 'autoUpdate',
       manifest: {
-        name: 'Style Up',
-        short_name: 'Style Up',
+        name: 'StyleUp',
+        short_name: 'StyleUp',
         description: 'Seu guarda-roupa catalogado por foto, com sugestões de look.',
-        lang: 'pt-BR',
-        theme_color: '#f3f0e7',
-        background_color: '#f3f0e7',
+        theme_color: '#4A5320',
+        background_color: '#F5F2EB',
         display: 'standalone',
         start_url: '/',
         icons: [
@@ -28,47 +25,28 @@ export default defineConfig({
         ],
       },
       workbox: {
-        navigateFallbackDenylist: [/^\/demo\//],
         runtimeCaching: [
           {
-            // Fotos das peças. A URL assinada do Supabase muda a cada assinatura
-            // (o token vai na query); sem normalizar a chave, o cache nunca
-            // acerta. A chave passa a ser só o caminho do arquivo.
-            urlPattern: ({ url }) =>
-              url.pathname.includes('/storage/v1/object/sign/') ||
-              url.pathname.startsWith('/demo/fotos/'),
-            handler: 'CacheFirst',
+            // guarda-roupa disponível offline
+            urlPattern: ({ url }) => url.pathname.startsWith('/pecas'),
+            handler: 'NetworkFirst',
             options: {
-              cacheName: 'fotos-pecas',
-              expiration: { maxEntries: 400, maxAgeSeconds: 60 * 60 * 24 * 30 },
-              cacheableResponse: { statuses: [200] },
-              plugins: [
-                {
-                  cacheKeyWillBeUsed: async ({ request }) => {
-                    const url = new URL(request.url)
-                    return url.origin + url.pathname
-                  },
-                },
-              ],
+              cacheName: 'guarda-roupa',
+              networkTimeoutSeconds: 3,
+              expiration: { maxEntries: 200, maxAgeSeconds: 60 * 60 * 24 * 7 },
             },
           },
           {
-            // Catálogos públicos (categorias, cores, inspirações): mudam raramente.
-            urlPattern: ({ url }) =>
-              ['/pecas/taxonomia', '/pecas/cores', '/inspiracoes', '/eventos'].includes(
-                url.pathname,
-              ),
-            handler: 'StaleWhileRevalidate',
-            options: { cacheName: 'catalogos' },
+            urlPattern: ({ url }) => url.pathname.includes('/storage/v1/object'),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'fotos-pecas',
+              expiration: { maxEntries: 300, maxAgeSeconds: 60 * 60 * 24 * 30 },
+            },
           },
-          // As respostas com dados do usuário NÃO passam pelo service worker: num
-          // aparelho compartilhado, o cache de um usuário apareceria para outro.
-          // O guarda-roupa offline (RNF09) fica no armazenamento por usuário
-          // (src/lib/cache.ts), apagado ao sair.
         ],
       },
     }),
   ],
   server: { port: 5173 },
-  build: { target: 'es2022', sourcemap: false },
 })
