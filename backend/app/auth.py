@@ -22,6 +22,7 @@ from .erros import ErroAPI
 log = logging.getLogger(__name__)
 
 esquema = HTTPBearer(auto_error=False)
+TOLERANCIA_RELOGIO_SEG = 60  # tolera pequeno desvio entre relógio local e Supabase Auth
 
 # Prefixo do token do modo demonstração. Só é aceito com `config.modo_demo`.
 PREFIXO_DEMO = "demo"
@@ -77,7 +78,9 @@ def usuario_atual(
         opcoes = {"audience": "authenticated"}
         if config.supabase_url:
             opcoes["issuer"] = f"{config.supabase_url}/auth/v1"
-        dados = jwt.decode(token, chave, algorithms=algoritmos, **opcoes)
+        dados = jwt.decode(
+            token, chave, algorithms=algoritmos, leeway=TOLERANCIA_RELOGIO_SEG, **opcoes
+        )
     except jwt.ExpiredSignatureError:
         raise ErroAPI(401, "sessao_expirada", "Sua sessão expirou. Entre novamente.")
     except jwt.PyJWKClientConnectionError as exc:

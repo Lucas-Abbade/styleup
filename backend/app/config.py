@@ -5,6 +5,13 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field
 from functools import lru_cache
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+# Carrega o .env da raiz fora do ambiente de testes sem sobrescrever variáveis já definidas
+if os.getenv("AMBIENTE", "").strip().lower() != "teste":
+    load_dotenv(Path(__file__).resolve().parents[2] / ".env", override=False)
 
 
 def _bool(nome: str, padrao: str) -> bool:

@@ -41,7 +41,7 @@ def test_token_valido(supabase_real):
 
 
 @pytest.mark.parametrize("mudancas, codigo", [
-    ({"exp": int(time.time()) - 10}, "sessao_expirada"),
+    ({"exp": int(time.time()) - auth.TOLERANCIA_RELOGIO_SEG - 10}, "sessao_expirada"),
     ({"aud": "anon"}, "token_invalido"),
     ({"iss": "https://outro.supabase.co/auth/v1"}, "token_invalido"),
     ({"sub": ""}, "token_invalido"),
@@ -50,6 +50,11 @@ def test_tokens_recusados(supabase_real, mudancas, codigo):
     with pytest.raises(ErroAPI) as exc:
         _entrar(_token(**mudancas))
     assert exc.value.status == 401 and exc.value.codigo == codigo
+
+
+def test_token_tolera_pequeno_desvio_de_relogio(supabase_real):
+    usuario = _entrar(_token(iat=int(time.time()) + 30))
+    assert usuario.id == "u-1"
 
 
 def test_assinatura_errada_e_lixo_nao_vazam_detalhes(supabase_real):
