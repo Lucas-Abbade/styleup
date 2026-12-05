@@ -8,16 +8,24 @@ const INSPIRACOES_EDITORIAL = [
     autor: 'Curadoria StyleUp',
     estilo: 'Overshirt Oliva + Chino',
     ocasiao: 'Casual Urbano',
-    imagem: '/images/trend-1-workwear.svg',
+    imagem: '/images/estilos1.png',
     evento: 'casual',
   },
   {
     id: 'c2',
     autor: 'Editorial Outono',
-    estilo: 'Linho Off-White + Alfaiataria',
-    ocasiao: 'Trabalho & Reunião',
-    imagem: '/images/trend-2-minimal.svg',
-    evento: 'trabalho',
+    estilo: 'Camisa Veludo Oliva',
+    ocasiao: 'Streetwear Editorial',
+    imagem: '/images/estilos2.png',
+    evento: 'casual',
+  },
+  {
+    id: 'c3',
+    autor: 'Curadoria Noite',
+    estilo: 'Bomber Preta + Henley',
+    ocasiao: 'Noite & Jantar',
+    imagem: '/images/estilos3.png',
+    evento: 'jantar',
   },
 ]
 
@@ -86,7 +94,11 @@ export default function Comunidade() {
         {INSPIRACOES_EDITORIAL.map((item) => (
           <article key={item.id} className="peca-card">
             <div className="peca-photo-stage" style={{ aspectRatio: '0.82' }}>
-              <img src={item.imagem} alt={item.estilo} />
+              <img
+                src={item.imagem}
+                alt={item.estilo}
+                style={{ objectPosition: 'center 20%' }}
+              />
               <button
                 type="button"
                 className="btn-dots"
