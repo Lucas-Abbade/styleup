@@ -1,10 +1,10 @@
-import type { PecaDoLook } from '../lib/api'
+import type { Papel, PecaDoLook } from '../lib/api'
 import { eFotoRecortada } from '../lib/supabase'
 import { IconShirt } from './Icons'
 
-const ROTULO_PAPEL: Record<string, string> = {
+export const ROTULO_PAPEL: Record<Papel, string> = {
   superior: 'Superior',
-  sobreposicao: 'Sobreposição',
+  sobreposicao: 'Terceira peça',
   inferior: 'Inferior',
   calcado: 'Calçado',
   acessorio: 'Acessório',
@@ -35,6 +35,7 @@ export function organizarPecasPorCorpo(pecas: PecaDoLook[]): LookPorCorpo {
     }
   }
 
+  outros.sort((a, b) => (a.papel === 'sobreposicao' ? 0 : 1) - (b.papel === 'sobreposicao' ? 0 : 1))
   return { superior, inferior, calcado, outros }
 }
 

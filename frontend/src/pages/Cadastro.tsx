@@ -2,9 +2,17 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { IconCamera, IconChevronLeft } from '../components/Icons'
-import { api, type Analise, type CategoriaTaxonomia } from '../lib/api'
+import { api, type Analise, type CategoriaTaxonomia, type Papel } from '../lib/api'
 import { CORES_SUGERIDAS, descreverHex, hexPorTexto } from '../lib/cor'
 import { enviarFoto } from '../lib/supabase'
+
+const GRUPOS_PAPEL: Array<{ chave: Papel; rotulo: string }> = [
+  { chave: 'superior', rotulo: 'Peça superior' },
+  { chave: 'inferior', rotulo: 'Peça inferior' },
+  { chave: 'calcado', rotulo: 'Calçado' },
+  { chave: 'sobreposicao', rotulo: 'Terceira peça' },
+  { chave: 'acessorio', rotulo: 'Acessório' },
+]
 
 /**
  * Funcionalidades 6.2.1 e 6.2.2: foto → análise → confirmação → registro.
@@ -235,12 +243,27 @@ export default function Cadastro({ usuarioId }: { usuarioId: string }) {
             value={analise.categoria}
             onChange={(e) => alterarCategoria(e.target.value)}
           >
-            {catalogo.map((c) => (
-              <option key={c.chave} value={c.chave}>
-                {c.rotulo}
-              </option>
-            ))}
+            {GRUPOS_PAPEL.map((grupo) => {
+              const itens = catalogo.filter((c) => c.papel === grupo.chave)
+              if (itens.length === 0) return null
+              return (
+                <optgroup key={grupo.chave} label={grupo.rotulo}>
+                  {itens.map((c) => (
+                    <option key={c.chave} value={c.chave}>
+                      {c.rotulo}
+                    </option>
+                  ))}
+                </optgroup>
+              )
+            })}
           </select>
+          {analise.confianca_baixa && (
+            <p className="aviso">
+              {Object.keys(analise.confianca).length === 0
+                ? 'Classificação automática indisponível — selecione a categoria manualmente.'
+                : 'Baixa confiança na sugestão — confira se a categoria está certa.'}
+            </p>
+          )}
 
           <label htmlFor="cor">Cor identificada</label>
           <div className="cor-campo-linha">

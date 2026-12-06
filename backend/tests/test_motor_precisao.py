@@ -179,7 +179,7 @@ def test_looks_nao_repetem_a_mesma_dupla_de_cima_e_de_baixo():
 def test_texto_do_frio_bate_com_a_regra_do_motor():
     """Fase 2, item 10: o motor exige sobreposição abaixo de 18 °C, mas o texto
     só dizia "pedem agasalho" abaixo de 15 °C — e dizia mesmo sem agasalho."""
-    com_casaco = acervo(("moletom", "cinza"), ("calca-jeans", "azul"), ("tenis", "preto"),
+    com_casaco = acervo(("camiseta", "branco"), ("calca-jeans", "azul"), ("tenis", "preto"),
                         ("jaqueta-jeans", "azul"))
     ctx = Contexto(formalidade_alvo=2, temperatura=17)
     look = recomendar(com_casaco, ctx)[0]
@@ -235,3 +235,40 @@ def test_pontuar_mantem_score_entre_zero_e_um_com_estilo():
     look = recomendar(acervo(*BASE), Contexto(formalidade_alvo=2, temperatura=25))[0]
     ctx = Contexto(formalidade_alvo=2, temperatura=25, estilo="minimalista")
     assert 0 <= pontuar(look, ctx, normalizar_pesos(None)).score <= 1
+
+
+def test_terceira_peca_combina_por_cima_de_camiseta_e_e_opcional():
+    # moletom e suéter são terceira peça; linha legada do banco também é normalizada
+    legado = peca_de_linha({"id": "m-old", **peca_de_exemplo("moletom", "cinza"),
+                            "papel": "superior"})
+    assert legado is not None and legado.papel == "sobreposicao"
+    assert peca("su", "sueter", "preto").papel == "sobreposicao"
+
+    # no frio, camiseta entra por baixo do moletom sem aviso de degradação
+    kit = acervo(("camiseta", "branco"), ("calca-jeans", "azul"), ("tenis", "preto"),
+                 ("moletom", "cinza"))
+    frio = recomendar_com_avisos(kit, Contexto(formalidade_alvo=2, temperatura=12))
+    assert frio.avisos == []
+    assert frio.looks[0].pecas["superior"].categoria == "camiseta"
+    assert frio.looks[0].pecas["sobreposicao"].categoria == "moletom"
+
+    # sem clima informado: gera tanto sem quanto com terceira peça (opcional)
+    sem_clima = recomendar(kit, Contexto(formalidade_alvo=2, evento="casual"))
+    assert {("sobreposicao" in l.pecas) for l in sem_clima} == {False, True}
+
+    # na praia sem clima, não acrescenta jaqueta por padrão
+    praia = recomendar(
+        acervo(("camiseta", "branco"), ("bermuda", "bege"), ("chinelo", "preto"),
+               ("jaqueta-jeans", "azul")),
+        Contexto(formalidade_alvo=1, evento="praia"),
+    )
+    assert all("sobreposicao" not in l.pecas for l in praia)
+
+    # mochila e bolsa disputam a mesma região: nunca saem juntas no mesmo look
+    com_bagagem = recomendar(
+        acervo(("camiseta", "branco"), ("calca-jeans", "azul"), ("tenis", "preto"),
+               ("mochila", "preto"), ("bolsa", "preto")),
+        Contexto(formalidade_alvo=2, temperatura=25, evento="casual"),
+    )
+    for l in com_bagagem:
+        assert len({a.categoria for a in l.acessorios} & {"mochila", "bolsa"}) <= 1

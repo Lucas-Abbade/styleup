@@ -17,7 +17,7 @@ import {
   IconThumbsDown,
   IconThumbsUp,
 } from '../components/Icons'
-import LookStage from '../components/LookStage'
+import LookStage, { ROTULO_PAPEL } from '../components/LookStage'
 import { api, posicaoAtual, type Evento, type Look, type Recomendacao } from '../lib/api'
 import { eFotoRecortada, urlAssinada } from '../lib/supabase'
 
@@ -41,7 +41,7 @@ const INSPIRACOES: Inspiracao[] = [
   {
     id: 'role-balada',
     rotulo: 'Rolê / Balada',
-    evento: 'jantar',
+    evento: 'balada',
     promptSugerido: 'Look estiloso para sair à noite, jantar ou balada',
     icone: <IconParty size={17} />,
   },
@@ -81,43 +81,51 @@ const EVENTOS_FALLBACK: Evento[] = [
   { chave: 'casa', rotulo: 'Em casa', formalidade: 1 },
   { chave: 'casual', rotulo: 'Passeio casual', formalidade: 2 },
   { chave: 'academia', rotulo: 'Academia', formalidade: 1 },
+  { chave: 'praia', rotulo: 'Praia ou piscina', formalidade: 1 },
   { chave: 'faculdade', rotulo: 'Faculdade', formalidade: 2 },
   { chave: 'trabalho', rotulo: 'Trabalho', formalidade: 3 },
+  { chave: 'balada', rotulo: 'Rolê ou balada', formalidade: 3 },
   { chave: 'reuniao', rotulo: 'Reunião ou entrevista', formalidade: 4 },
   { chave: 'jantar', rotulo: 'Jantar ou evento', formalidade: 4 },
   { chave: 'formal', rotulo: 'Evento formal', formalidade: 5 },
 ]
 
 /**
- * Interpreta palavras-chave do texto livre para selecionar automaticamente
- * o evento compatível do backend (DRESS_CODE).
+ * Prévia visual da ocasião enquanto o usuário digita; a interpretação real
+ * (incluindo peças pedidas, cores, negações, estilo e clima) ocorre no back-end.
  */
 function inferirEventoDoPrompt(texto: string, eventoAtual: string): string {
   const t = texto.toLowerCase()
   if (!t.trim()) return eventoAtual || 'casual'
 
-  if (/\b(casamento|formatura|gala|terno|black tie|social|cerim[oô]nia|formal)\b/.test(t)) {
+  if (/\b(casamento|formatura|gala|black tie|evento formal|cerim[oô]nia|cola[cç][aã]o|formal)\b/.test(t)) {
     return 'formal'
   }
-  if (/\b(entrevista|reuni[aã]o|cliente|apresenta[cç][aã]o|neg[oó]cios)\b/.test(t)) {
+  if (/\b(entrevista|reuni[aã]o|apresenta[cç][aã]o|banca|tcc|defesa|semin[aá]rio)\b/.test(t)) {
     return 'reuniao'
   }
-  if (/\b(jantar|balada|rol[eê]|festa|bar|date|encontro|noite|restaurante)\b/.test(t)) {
+  if (/\b(jantar|date|encontro|restaurante|anivers[aá]rio)\b/.test(t)) {
     return 'jantar'
   }
-  if (/\b(trabalho|escrit[oó]rio|office|corporativo|expediente)\b/.test(t)) {
+  if (/\b(balada|rol[eê]|festa|bar|barzinho|show|noite|happy hour)\b/.test(t)) {
+    return 'balada'
+  }
+  if (/\b(trabalho|trabalhar|escrit[oó]rio|est[aá]gio|servi[cç]o|office|expediente)\b/.test(t)) {
     return 'trabalho'
   }
-  if (/\b(faculdade|aula|universidade|campus|estudo|biblioteca)\b/.test(t)) {
+  if (/\b(faculdade|aula|universidade|escola|curso|campus)\b/.test(t)) {
     return 'faculdade'
   }
-  if (/\b(academia|treino|esporte|esportivo|corrida| caminhada|fitness)\b/.test(t)) {
+  if (/\b(praia|piscina|clube|cachoeira)\b/.test(t)) {
+    return 'praia'
+  }
+  if (/\b(academia|treino|treinar|malhar|esporte|esportivo|corrida|correr|futebol|gym|caminhada)\b/.test(t)) {
     return 'academia'
   }
-  if (/\b(casa|home office|descanso|sof[aá]|pregui[cç]a|conforto)\b/.test(t)) {
+  if (/\b(casa|home office)\b/.test(t)) {
     return 'casa'
   }
-  if (/\b(casual|passeio|praia|parque|shopping|fim de semana|minimalista|ver[aã]o|frio)\b/.test(t)) {
+  if (/\b(casual|passeio|passear|shopping|cinema|dia a dia|almo[cç]o)\b/.test(t)) {
     return 'casual'
   }
   return eventoAtual || 'casual'
@@ -133,6 +141,7 @@ export default function Recomendar() {
 
   const [eventos, setEventos] = useState<Evento[]>(EVENTOS_FALLBACK)
   const [evento, setEvento] = useState(searchParams.get('evento') || 'casual')
+  const [eventoManual, setEventoManual] = useState<string | null>(searchParams.get('evento'))
   const [promptTexto, setPromptTexto] = useState(searchParams.get('prompt') || '')
   const [inspiracaoAtiva, setInspiracaoAtiva] = useState<string | null>(null)
   const [temperaturaInput, setTemperaturaInput] = useState('')
@@ -157,18 +166,18 @@ export default function Recomendar() {
 
   function selecionarInspiracao(insp: Inspiracao) {
     setInspiracaoAtiva(insp.id)
+    setEventoManual(null)
     setEvento(insp.evento)
     setPromptTexto(insp.promptSugerido)
-    if (insp.temperaturaSugerida !== undefined) {
-      setTemperaturaInput(insp.temperaturaSugerida)
-    }
+    setTemperaturaInput(insp.temperaturaSugerida ?? '')
   }
 
   function aoDigitarPrompt(valor: string) {
     setPromptTexto(valor)
     setInspiracaoAtiva(null)
-    const inferido = inferirEventoDoPrompt(valor, evento)
-    setEvento(inferido)
+    if (!eventoManual) {
+      setEvento(inferirEventoDoPrompt(valor, 'casual'))
+    }
   }
 
   async function pedir() {
@@ -176,34 +185,36 @@ export default function Recomendar() {
     setErro(null)
     setVotos({})
 
-    const eventoEfetivo = promptTexto.trim()
-      ? inferirEventoDoPrompt(promptTexto, evento)
-      : evento || 'casual'
-    setEvento(eventoEfetivo)
-
     const inicio = performance.now()
     try {
+      const textoLimpo = promptTexto.trim()
       const tempLimpa = temperaturaInput.trim()
       const temTemperaturaManual = tempLimpa !== '' && !Number.isNaN(Number(tempLimpa))
+
+      const payload: Parameters<typeof api.recomendar>[0] = {}
+      if (textoLimpo) payload.texto = textoLimpo
+      if (inspiracaoAtiva) payload.inspiracao = inspiracaoAtiva
+      if (eventoManual) {
+        payload.evento = eventoManual
+      } else if (!textoLimpo && !inspiracaoAtiva) {
+        payload.evento = evento || 'casual'
+      }
 
       // REGRA CRÍTICA DA API:
       // Se o usuário preencheu temperatura manual, enviar SEM latitude/longitude
       // para que o backend não sobrescreva com o clima do Open-Meteo.
-      let recomendacao: Recomendacao
       if (temTemperaturaManual) {
-        recomendacao = await api.recomendar({
-          evento: eventoEfetivo,
-          temperatura: Number(tempLimpa),
-        })
+        payload.temperatura = Number(tempLimpa)
       } else {
         const coords = await posicaoAtual()
-        recomendacao = await api.recomendar({
-          evento: eventoEfetivo,
-          latitude: coords?.latitude,
-          longitude: coords?.longitude,
-        })
+        if (coords) {
+          payload.latitude = coords.latitude
+          payload.longitude = coords.longitude
+        }
       }
 
+      const recomendacao = await api.recomendar(payload)
+      setEvento(recomendacao.contexto.evento)
       setResultado(recomendacao)
       setIndiceLookAtivo(0)
       setDuracao(Math.round(performance.now() - inicio))
@@ -285,6 +296,7 @@ export default function Recomendar() {
   const clima = resultado?.contexto
   const lookAtual = resultado?.looks[indiceLookAtivo] ?? resultado?.looks[0]
   const rotuloEventoAtual =
+    clima?.evento_rotulo ??
     eventos.find((ev) => ev.chave === (clima?.evento ?? evento))?.rotulo ??
     clima?.evento ??
     evento
@@ -379,6 +391,30 @@ export default function Recomendar() {
           )}
         </div>
 
+        {clima?.entendido && clima.entendido.length > 0 && (
+          <div className="look-badges-row" aria-label="Pedido entendido">
+            {clima.entendido.map((item) => (
+              <span key={item} className="badge-clima">
+                {item}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {resultado.avisos && resultado.avisos.length > 0 && (
+          <div
+            className="cartao"
+            role="status"
+            style={{ padding: '10px 14px', marginBottom: 12 }}
+          >
+            {resultado.avisos.map((aviso) => (
+              <p key={aviso} className="aviso" style={{ margin: '4px 0' }}>
+                {aviso}
+              </p>
+            ))}
+          </div>
+        )}
+
         <p className="explicacao">{lookAtual.explicacao}</p>
 
         {/* Vitrine de Moda em Cards (#EDEAE1) */}
@@ -402,7 +438,9 @@ export default function Recomendar() {
                 <span className="amostra" style={{ background: peca.cor_hex }} />
                 <span>{peca.cor_nome}</span>
               </div>
-              <span className="peca-codigo">{peca.codigo}</span>
+              <span className="peca-codigo">
+                {ROTULO_PAPEL[peca.papel] ?? peca.papel} · {peca.codigo}
+              </span>
             </div>
           ))}
         </div>
@@ -474,9 +512,16 @@ export default function Recomendar() {
         </label>
         <textarea
           id="prompt-estilo"
-          placeholder="Ex: Look para a faculdade, casual, all black, praia...."
+          maxLength={300}
+          placeholder="Ex: Quero um look com camiseta branca, moletom ou jaqueta e relógio..."
           value={promptTexto}
           onChange={(e) => aoDigitarPrompt(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault()
+              if (!carregando) pedir()
+            }
+          }}
         />
         <button
           type="button"
@@ -519,8 +564,14 @@ export default function Recomendar() {
               aria-checked={ativo}
               className={`evento-mini-pill ${ativo ? 'ativo' : ''}`}
               onClick={() => {
-                setEvento(ev.chave)
-                setInspiracaoAtiva(null)
+                if (eventoManual === ev.chave && (promptTexto.trim() || inspiracaoAtiva)) {
+                  setEventoManual(null)
+                  setEvento(inferirEventoDoPrompt(promptTexto, 'casual'))
+                } else {
+                  setEventoManual(ev.chave)
+                  setEvento(ev.chave)
+                  setInspiracaoAtiva(null)
+                }
               }}
             >
               {ev.rotulo}

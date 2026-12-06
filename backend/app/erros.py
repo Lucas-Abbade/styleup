@@ -23,6 +23,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from .config import config
+
 log = logging.getLogger("styleup.erros")
 
 CODIGO_POR_STATUS = {
@@ -102,5 +104,12 @@ def registrar(app: FastAPI) -> None:
         protocolo = uuid.uuid4().hex[:12]
         log.exception("Erro não tratado [%s] em %s %s", protocolo,
                       request.method, request.url.path, exc_info=exc)
+        # ServerErrorMiddleware fica fora do CORSMiddleware; sem este cabeçalho o fetch vira "Failed to fetch"
+        origem = request.headers.get("origin")
+        cabecalhos = ({"Access-Control-Allow-Origin": origem,
+                       "Access-Control-Allow-Credentials": "true",
+                       "Vary": "Origin"}
+                      if origem and origem in config.origens_permitidas
+                      else None)
         return _resposta(500, "Algo deu errado do nosso lado. Tente de novo em instantes.",
-                         "erro_interno", protocolo=protocolo)
+                         "erro_interno", cabecalhos=cabecalhos, protocolo=protocolo)

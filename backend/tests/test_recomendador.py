@@ -18,6 +18,7 @@ from app.services.recomendador import (
     gerar_combinacoes,
     passa_filtros,
     recomendar,
+    recomendar_com_avisos,
 )
 
 PRETO = (0.0, 0.0, 0.05)
@@ -42,7 +43,7 @@ def acervo_basico():
         peca("s1", "superior", "camiseta", 2, BRANCO, True, 18, 45),
         peca("s2", "superior", "polo", 3, AZUL, False, 18, 40),
         peca("s3", "superior", "camisa-social", 5, BRANCO, True, 12, 35),
-        peca("s4", "superior", "sueter", 3, PRETO, True, 2, 20),
+        peca("s4", "sobreposicao", "sueter", 3, PRETO, True, 2, 20),
         peca("i1", "inferior", "calca-jeans", 2, AZUL, False, 8, 32),
         peca("i2", "inferior", "calca-sarja", 3, PRETO, True, 8, 32),
         peca("i3", "inferior", "calca-social", 5, PRETO, True, 8, 32),
@@ -227,3 +228,110 @@ def test_pesos_permanecem_normalizados_e_positivos():
         pesos = ajustar_pesos(pesos, parcelas, aprovado=i % 2 == 0)
     assert abs(sum(pesos.values()) - 1.0) < 0.01
     assert all(v > 0 for v in pesos.values())
+
+
+# ------------------------------------------------------------- peças pedidas
+def test_pecas_pedidas_restringe_e_exige_sobreposicao():
+    res = recomendar_com_avisos(
+        acervo_basico(),
+        Contexto(formalidade_alvo=3, temperatura=25,
+                 pecas_pedidas=(("inferior", ("calca-jeans",)),)),
+    )
+    assert res.looks and all(l.pecas["inferior"].categoria == "calca-jeans" for l in res.looks)
+
+    com_blazer = recomendar_com_avisos(
+        acervo_basico(),
+        Contexto(formalidade_alvo=4, temperatura=22,
+                 pecas_pedidas=(("sobreposicao", ("blazer",)),)),
+    )
+    assert com_blazer.looks and all(
+        l.pecas.get("sobreposicao") and l.pecas["sobreposicao"].categoria == "blazer"
+        for l in com_blazer.looks
+    )
+
+    calor = recomendar_com_avisos(
+        acervo_basico(),
+        Contexto(formalidade_alvo=3, temperatura=32,
+                 pecas_pedidas=(("sobreposicao", ("casaco",)),)),
+    )
+    assert calor.looks and all(
+        l.pecas.get("sobreposicao") and l.pecas["sobreposicao"].categoria == "casaco"
+        for l in calor.looks
+    )
+    assert any("terceira peça" in a and "temperatura" in a for a in calor.avisos)
+
+    # sobreposição ausente: 1 único aviso e não força outra sobreposição
+    sem_corta = recomendar_com_avisos(
+        acervo_basico(),
+        Contexto(formalidade_alvo=3, temperatura=25,
+                 pecas_pedidas=(("sobreposicao", ("corta-vento",)),)),
+    )
+    assert len(sem_corta.avisos) == 1 and "não há nenhuma disponível" in sem_corta.avisos[0]
+    assert all("sobreposicao" not in l.pecas for l in sem_corta.looks)
+
+    # formalidade distante (gap 3 e 4): mantém a peça pedida em vez de dar SemPecasSuficientes
+    social_em_casual = recomendar_com_avisos(
+        acervo_basico(),
+        Contexto(formalidade_alvo=2, temperatura=31, evento="casual",
+                 pecas_pedidas=(("inferior", ("calca-social",)),)),
+    )
+    assert all(l.pecas["inferior"].categoria == "calca-social" for l in social_em_casual.looks)
+    assert any("mantive a peça que você pediu" in a for a in social_em_casual.avisos)
+
+    indisp = [peca("s", "superior", "camiseta", 2), peca("i1", "inferior", "calca-jeans", 2),
+              peca("i2", "inferior", "bermuda", 2, disponivel=False),
+              peca("c", "calcado", "tenis", 2)]
+    ignorado = recomendar_com_avisos(
+        indisp,
+        Contexto(formalidade_alvo=2, pecas_pedidas=(("inferior", ("bermuda",)),)),
+    )
+    assert ignorado.looks[0].pecas["inferior"].categoria == "calca-jeans"
+    assert any("não há nenhuma disponível" in a for a in ignorado.avisos)
+
+
+def test_exclusoes_cor_pedida_e_acessorio_pedido():
+    acervo = [
+        Peca("s1", "superior", "camiseta", 1, BRANCO, True, 18, 45, cor_nome="branco"),
+        Peca("s2", "superior", "camiseta", 1, AZUL, False, 18, 45, cor_nome="azul"),
+        Peca("i1", "inferior", "calca-jeans", 2, PRETO, True, 8, 32, cor_nome="preto"),
+        Peca("i2", "inferior", "bermuda", 1, PRETO, True, 22, 45, cor_nome="preto"),
+        Peca("c1", "calcado", "tenis", 2, BRANCO, True, 0, 45, cor_nome="branco"),
+        Peca("a1", "acessorio", "bone", 1, LARANJA, False, 15, 45, cor_nome="laranja"),
+    ]
+    azul = recomendar_com_avisos(
+        acervo,
+        Contexto(formalidade_alvo=2, temperatura=28,
+                 pecas_pedidas=(("superior", ("camiseta",)),),
+                 cores_pedidas=(("superior", ("azul",)),)),
+    )
+    assert all(l.pecas["superior"].cor_nome == "azul" for l in azul.looks)
+
+    sem_cor = recomendar_com_avisos(
+        acervo,
+        Contexto(formalidade_alvo=2, temperatura=28,
+                 pecas_pedidas=(("superior", ("camiseta",)),),
+                 cores_pedidas=(("superior", ("vermelho",)),)),
+    )
+    assert sem_cor.looks and any("nessa cor" in a for a in sem_cor.avisos)
+
+    sem_bermuda = recomendar_com_avisos(
+        acervo,
+        Contexto(formalidade_alvo=1, temperatura=31, evento="academia",
+                 pecas_excluidas=(("inferior", ("bermuda",)),)),
+    )
+    assert all(l.pecas["inferior"].categoria == "calca-jeans" for l in sem_bermuda.looks)
+
+    so_tenis = recomendar_com_avisos(
+        acervo,
+        Contexto(formalidade_alvo=2, temperatura=28,
+                 pecas_excluidas=(("calcado", ("tenis",)),)),
+    )
+    assert so_tenis.looks and any("única opção" in a for a in so_tenis.avisos)
+
+    # boné é vetado em trabalho e tem cor laranja de baixa harmonia, mas foi pedido
+    com_bone = recomendar_com_avisos(
+        acervo,
+        Contexto(formalidade_alvo=3, temperatura=25, evento="trabalho",
+                 pecas_pedidas=(("acessorio", ("bone",)),)),
+    )
+    assert all(any(a.categoria == "bone" for a in l.acessorios) for l in com_bone.looks)

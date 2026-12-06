@@ -57,6 +57,8 @@ class Config:
     janela_feedback: int = field(
         default_factory=lambda: int(os.getenv("JANELA_FEEDBACK", "200")))
 
+    aprender_pesos: bool = field(default_factory=lambda: _bool("APRENDER_PESOS", "false"))
+
     _modo_demo: str = field(default_factory=lambda: os.getenv("MODO_DEMO", "auto").lower())
 
     @property

@@ -78,8 +78,10 @@ def usuario_atual(
         opcoes = {"audience": "authenticated"}
         if config.supabase_url:
             opcoes["issuer"] = f"{config.supabase_url}/auth/v1"
+        # RFC 7519 §4.1.6: `iat` é informativo; evita rejeitar login novo quando o relógio local atrasa
         dados = jwt.decode(
-            token, chave, algorithms=algoritmos, leeway=TOLERANCIA_RELOGIO_SEG, **opcoes
+            token, chave, algorithms=algoritmos, leeway=TOLERANCIA_RELOGIO_SEG,
+            options={"verify_iat": False}, **opcoes
         )
     except jwt.ExpiredSignatureError:
         raise ErroAPI(401, "sessao_expirada", "Sua sessão expirou. Entre novamente.")
@@ -90,7 +92,7 @@ def usuario_atual(
                       "Não foi possível validar o acesso agora. Tente de novo em instantes.")
     except jwt.PyJWTError as exc:
         # o motivo vai para o log; a resposta não descreve a validação por dentro
-        log.info("Token recusado: %s", exc)
+        log.warning("Token recusado: %s", exc)
         raise ErroAPI(401, "token_invalido", "Token de acesso inválido. Entre novamente.")
 
     sub = dados.get("sub")

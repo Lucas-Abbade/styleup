@@ -171,7 +171,8 @@ def test_rota_inexistente_e_erro_interno_seguem_o_formato(cliente, ana, monkeypa
     monkeypatch.setattr("app.repositorio.memoria.RepositorioMemoria.listar_pecas", explodir)
     c = __import__("fastapi.testclient", fromlist=["TestClient"]).TestClient(
         cliente.app, raise_server_exceptions=False)
-    r = c.get("/pecas", headers=ana)
+    r = c.get("/pecas", headers={**ana, "Origin": "http://localhost:5173"})
     assert r.status_code == 500
+    assert r.headers.get("access-control-allow-origin") == "http://localhost:5173"
     corpo = r.json()
     assert corpo["codigo"] == "erro_interno" and "segredo" not in r.text and corpo["protocolo"]

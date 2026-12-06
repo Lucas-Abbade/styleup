@@ -57,8 +57,12 @@ def _peca_do_look(papel: str, linha: dict) -> dict:
     }
 
 
-def _resolver_pedido(entrada: ContextoEntrada) -> tuple[str, str | None, float | None,
-                                                         bool, list[str]]:
+def _resolver_pedido(entrada: ContextoEntrada) -> tuple[
+    str, str | None, float | None, bool, list[str],
+    tuple[tuple[str, tuple[str, ...]], ...],
+    tuple[tuple[str, tuple[str, ...]], ...],
+    tuple[tuple[str, tuple[str, ...]], ...],
+]:
     """Junta evento explícito, inspiração e texto livre num pedido só.
 
     Precedência: o que o usuário informou em campo próprio vence o atalho de
@@ -82,7 +86,10 @@ def _resolver_pedido(entrada: ContextoEntrada) -> tuple[str, str | None, float |
     entendido = list(lido.entendido)
     if atalho:
         entendido.insert(0, atalho["rotulo"])
-    return evento, estilo, temperatura, lido.chuva, entendido
+    return (evento, estilo, temperatura, lido.chuva, entendido,
+            tuple(lido.pecas.items()),
+            tuple(lido.excluidas.items()),
+            tuple(lido.cores_pecas.items()))
 
 
 @router.post("/recomendacoes", response_model=RecomendacaoSaida)
@@ -97,7 +104,8 @@ def recomendar(entrada: ContextoEntrada,
     não houver peças ou combinação, nada fica no banco — nem um contexto órfão
     que entraria na conta de `consultas` e derrubaria o Hit Rate@3.
     """
-    evento, estilo, temp_pedida, chuva_pedida, entendido = _resolver_pedido(entrada)
+    (evento, estilo, temp_pedida, chuva_pedida, entendido,
+     pecas_pedidas, pecas_excluidas, cores_pedidas) = _resolver_pedido(entrada)
 
     # ---------------------------------------------------------- 1. contexto
     temperatura, sensacao, chuva = entrada.temperatura, entrada.sensacao, entrada.chuva_prob
@@ -118,7 +126,8 @@ def recomendar(entrada: ContextoEntrada,
     ctx = Contexto(
         formalidade_alvo=DRESS_CODE[evento]["formalidade"],
         temperatura=temperatura, sensacao=sensacao, chuva_prob=chuva,
-        evento=evento, estilo=estilo,
+        evento=evento, estilo=estilo, pecas_pedidas=pecas_pedidas,
+        pecas_excluidas=pecas_excluidas, cores_pedidas=cores_pedidas,
     )
 
     # ------------------------------------------------ 2. acervo e preferências

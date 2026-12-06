@@ -52,9 +52,12 @@ def test_tokens_recusados(supabase_real, mudancas, codigo):
     assert exc.value.status == 401 and exc.value.codigo == codigo
 
 
-def test_token_tolera_pequeno_desvio_de_relogio(supabase_real):
-    usuario = _entrar(_token(iat=int(time.time()) + 30))
+def test_token_tolera_desvio_de_relogio_no_iat_mas_respeita_nbf(supabase_real):
+    usuario = _entrar(_token(iat=int(time.time()) + 300))
     assert usuario.id == "u-1"
+    with pytest.raises(ErroAPI) as exc:
+        _entrar(_token(nbf=int(time.time()) + auth.TOLERANCIA_RELOGIO_SEG + 10))
+    assert exc.value.status == 401 and exc.value.codigo == "token_invalido"
 
 
 def test_assinatura_errada_e_lixo_nao_vazam_detalhes(supabase_real):

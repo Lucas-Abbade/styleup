@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends
 
+from ..config import config
 from ..erros import ErroAPI
 from ..repositorio import Repositorio, com_consentimento
 from ..schemas import FeedbackEntrada, FeedbackSaida
@@ -32,7 +33,7 @@ def registrar(entrada: FeedbackEntrada, repo: Repositorio = Depends(com_consenti
                      if l["id"] == entrada.look_id), None)
     repo.registrar_feedback(entrada.look_id, entrada.aprovado)
 
-    if anterior is entrada.aprovado:
+    if not config.aprender_pesos or anterior is entrada.aprovado:
         return {"registrado": True, "pesos": {k: round(v, 4) for k, v in pesos.items()}}
 
     novos = ajustar_pesos(pesos, look.get("parcelas") or {}, entrada.aprovado)

@@ -1593,8 +1593,8 @@ button:disabled {
 }
 
 .look-layer--extra {
-  width: 78px;
-  height: 78px;
+  width: 88px;
+  height: 88px;
 }
 
 .look-item--recorte {
@@ -1660,18 +1660,18 @@ button:disabled {
 }
 
 .look-layer--extra .flatlay-role-tag {
-  font-size: 0.56rem;
-  padding: 1px 6px;
+  font-size: 0.54rem;
+  padding: 1px 4px;
 }
 
 @media (max-width: 375px) {
   .look-stage.com-extras .look-body-column {
-    padding-right: 68px;
+    padding-right: 78px;
   }
 
   .look-layer--extra {
-    width: 66px;
-    height: 66px;
+    width: 74px;
+    height: 74px;
   }
 }
 

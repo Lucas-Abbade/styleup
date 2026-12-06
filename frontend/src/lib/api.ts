@@ -18,6 +18,7 @@ export interface Analise {
   cor_hsv: number[]
   neutra: boolean
   confianca: Record<string, number>
+  confianca_baixa?: boolean
   imagem_recortada?: string | null
 }
 
@@ -56,6 +57,8 @@ export interface Look {
   posicao: number
   score: number
   parcelas: Record<string, number>
+  titulo?: string
+  resumo?: string
   explicacao: string
   pecas: PecaDoLook[]
 }
@@ -75,13 +78,17 @@ export interface Recomendacao {
   contexto: {
     id: string
     evento: string
+    evento_rotulo?: string
+    estilo?: string | null
     formalidade_alvo: number
     temperatura: number | null
     sensacao: number | null
     chuva_prob: number | null
     clima_automatico: boolean
+    entendido?: string[]
   }
   looks: Look[]
+  avisos?: string[]
 }
 
 export interface Evento {
@@ -192,7 +199,10 @@ export const api = {
     requisitar<void>(`/pecas/${id}`, { method: 'DELETE' }),
 
   recomendar: (contexto: {
-    evento: string
+    evento?: string
+    texto?: string
+    estilo?: string
+    inspiracao?: string
     latitude?: number
     longitude?: number
     temperatura?: number

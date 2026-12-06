@@ -112,10 +112,12 @@ def validar(img: Image.Image) -> None:
 def _sessao_rembg():
     try:
         from rembg import new_session          # import tardio: só quando for usar
+        return new_session("u2net")
     except ImportError as exc:
         raise VisaoIndisponivel(
             "Dependências de visão ausentes. Instale requirements-visao.txt.") from exc
-    return new_session("u2net")
+    except Exception as exc:                     # noqa: BLE001
+        raise VisaoIndisponivel(f"Falha ao inicializar rembg: {exc}") from exc
 
 
 def segmentar(img: Image.Image) -> tuple[Image.Image, np.ndarray]:
@@ -222,11 +224,19 @@ def _como_matriz(saida) -> np.ndarray:
     return tensor.cpu().numpy().astype(np.float64)
 
 
+def _torch():
+    try:
+        import torch
+        return torch
+    except ImportError as exc:
+        raise VisaoIndisponivel(
+            "Dependências de visão ausentes. Instale requirements-visao.txt.") from exc
+
+
 def _embutir_textos(textos: list[str]) -> np.ndarray:
     """Vetores unitários dos textos, (N, D). Único ponto que roda o codificador de texto."""
-    import torch
-
     modelo, processador = _modelo_clip()
+    torch = _torch()
     entradas = processador(text=textos, return_tensors="pt", padding=True, truncation=True)
     with torch.inference_mode():
         return _como_matriz(modelo.get_text_features(**entradas))
@@ -234,9 +244,8 @@ def _embutir_textos(textos: list[str]) -> np.ndarray:
 
 def _embutir_imagem(img: Image.Image) -> np.ndarray:
     """Vetor unitário da imagem, (D,). Único ponto que roda o codificador de imagem."""
-    import torch
-
     modelo, processador = _modelo_clip()
+    torch = _torch()
     entradas = processador(images=img, return_tensors="pt")
     with torch.inference_mode():
         return _como_matriz(modelo.get_image_features(**entradas))[0]
@@ -355,12 +364,26 @@ def analisar(dados: bytes, com_recorte: bool = True) -> dict:
     img = carregar(dados)
     validar(img)
 
-    recortada, mascara = segmentar(img)
-    rgb = np.asarray(recortada)[:, :, :3]
-    pixels = rgb[miolo(mascara)]
+    recorte: str | None = None
+    try:
+        recortada, mascara = segmentar(img)
+        pixels = np.asarray(recortada)[:, :, :3][miolo(mascara)]
+        alvo = sobre_branco(recortada)
+        recorte = recorte_para_interface(recortada, mascara) if com_recorte else None
+    except VisaoIndisponivel as exc:
+        log.warning("Segmentação indisponível (%s); extraindo cor da região central.", exc)
+        h_img, w_img = img.height, img.width
+        pixels = np.asarray(img)[h_img // 6:h_img - h_img // 6, w_img // 6:w_img - w_img // 6]
+        alvo = img
 
-    vetor = _embutir_imagem(sobre_branco(recortada))
-    categoria, confianca = classificar_vetor(vetor)
+    try:
+        vetor = _embutir_imagem(alvo)
+        categoria, confianca = classificar_vetor(vetor)
+        atrs = atributos_do_vetor(vetor)
+    except VisaoIndisponivel as exc:
+        log.warning("Classificação indisponível (%s); usando confirmação manual.", exc)
+        categoria, confianca, atrs = CATEGORIAS[0], {}, {}
+
     h, s, v = servico_cor.cor_predominante(pixels)
     nome_cor, neutra = servico_cor.nomear(h, s, v)
 
@@ -372,12 +395,12 @@ def analisar(dados: bytes, com_recorte: bool = True) -> dict:
         "temp_min": categoria.temp_min,
         "temp_max": categoria.temp_max,
         "resiste_chuva": categoria.resiste_chuva,
-        "atributos": atributos_do_vetor(vetor),
+        "atributos": atrs,
         "cor_nome": nome_cor,
         "cor_hex": servico_cor.hsv_para_hex(h, s, v),
         "cor_hsv": [round(h, 2), round(s, 4), round(v, 4)],
         "neutra": neutra,
         "confianca": confianca,
         "confianca_baixa": confianca_baixa(confianca),
-        "recorte": recorte_para_interface(recortada, mascara) if com_recorte else None,
+        "recorte": recorte,
     }

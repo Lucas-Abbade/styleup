@@ -19,7 +19,7 @@ from itertools import product
 from typing import Iterable, Sequence
 
 from .cor import TERROSAS, distancia_matiz, harmonia, hex_para_hsv, hex_valido
-from .taxonomia import DRESS_CODE, ESTILOS, PAPEIS, POR_CHAVE
+from .taxonomia import CATEGORIAS, DRESS_CODE, ESTILOS, PAPEIS, POR_CHAVE
 
 log = logging.getLogger(__name__)
 
@@ -92,6 +92,13 @@ class Contexto:
     chuva_prob: float | None = None
     evento: str | None = None      # chave de DRESS_CODE; habilita vetos e preferências
     estilo: str | None = None      # chave de ESTILOS; diretriz pedida pelo usuário
+    pecas_pedidas: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    pecas_excluidas: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    cores_pedidas: tuple[tuple[str, tuple[str, ...]], ...] = ()
+
+    @property
+    def exige_sobreposicao(self) -> bool:
+        return any(papel == "sobreposicao" for papel, _ in self.pecas_pedidas)
 
     @property
     def temperatura_efetiva(self) -> float | None:
@@ -161,11 +168,16 @@ def peca_de_linha(linha: dict, usos: int = 0) -> Peca | None:
         papel = linha["papel"]
         if papel not in PAPEIS:
             raise ValueError(f"papel desconhecido: {papel}")
+        categoria = str(linha["categoria"])
+        # Alinha registros antigos (ex.: moletom/suéter salvos como superior antes da migração 0006).
+        cat = POR_CHAVE.get(categoria)
+        if cat is not None:
+            papel = cat.papel
         formalidade = int(linha["formalidade"])
         if not 1 <= formalidade <= 5:
             raise ValueError("formalidade fora de 1-5")
         return Peca(
-            id=str(linha["id"]), papel=papel, categoria=str(linha["categoria"]),
+            id=str(linha["id"]), papel=papel, categoria=categoria,
             formalidade=formalidade, cor_hsv=(h % 360, s, v),
             neutra=bool(linha.get("neutra", False)),
             temp_min=float(linha.get("temp_min", 0)),
@@ -219,10 +231,21 @@ def passa_filtros(peca: Peca, ctx: Contexto, *,
 
 def filtrar(pecas: Iterable[Peca], ctx: Contexto, **relaxamento) -> dict[str, list[Peca]]:
     """Agrupa por papel apenas as peças que sobreviveram aos filtros."""
+    lista = list(pecas)
     grupos: dict[str, list[Peca]] = {p: [] for p in PAPEIS}
-    for p in pecas:
+    for p in lista:
         if p.papel in grupos and passa_filtros(p, ctx, **relaxamento):
             grupos[p.papel].append(p)
+    # Sob terceira peça no frio, camisetas e camisas entram como camada de base.
+    if (ctx.pede_sobreposicao and grupos["sobreposicao"]
+            and relaxamento.get("tolerancia", TOLERANCIA_TEMPERATURA) is not None):
+        extras = {**relaxamento, "tolerancia": None}
+        ja = {p.id for p in grupos["superior"]}
+        for p in lista:
+            if (p.papel == "superior" and p.id not in ja
+                    and p.categoria != "regata"
+                    and passa_filtros(p, ctx, **extras)):
+                grupos["superior"].append(p)
     return grupos
 
 
@@ -237,20 +260,30 @@ _NIVEIS: tuple[tuple[dict, str], ...] = (
     ({"tolerancia": None, "folga": 2, "vetos": False, "chuva": False},
      "aceitei peças fora do nível de formalidade do evento"),
 )
+_NIVEL_PEDIDO: tuple[dict, str] = (
+    {"tolerancia": None, "folga": 4, "vetos": False, "chuva": False},
+    "mantive a peça que você pediu mesmo fora da formalidade ou do clima do evento",
+)
 _NOME_PAPEL = {"superior": "parte de cima", "inferior": "parte de baixo",
-               "calcado": "calçado", "sobreposicao": "sobreposição",
+               "calcado": "calçado", "sobreposicao": "terceira peça",
                "acessorio": "acessório"}
 
 
-def _filtrar_com_degradacao(pecas: Sequence[Peca], ctx: Contexto
-                            ) -> tuple[dict[str, list[Peca]], list[str]]:
+def _filtrar_com_degradacao(
+    pecas: Sequence[Peca], ctx: Contexto, papeis_pedidos: Iterable[str] = ()
+) -> tuple[dict[str, list[Peca]], list[str]]:
     grupos = filtrar(pecas, ctx)
     avisos: list[str] = []
-    for papel in ("superior", "inferior", "calcado"):
+    pedidos = set(papeis_pedidos)
+    alvos = ("superior", "inferior", "calcado") + tuple(
+        p for p in ("sobreposicao", "acessorio") if p in pedidos
+    )
+    for papel in alvos:
         if grupos[papel]:
             continue
         do_papel = [p for p in pecas if p.papel == papel]
-        for relaxamento, descricao in _NIVEIS[1:]:
+        niveis = (*_NIVEIS[1:], _NIVEL_PEDIDO) if papel in pedidos else _NIVEIS[1:]
+        for relaxamento, descricao in niveis:
             achadas = [p for p in do_papel if passa_filtros(p, ctx, **relaxamento)]
             if achadas:
                 grupos[papel] = achadas
@@ -260,7 +293,54 @@ def _filtrar_com_degradacao(pecas: Sequence[Peca], ctx: Contexto
 
 
 # ----------------------------------------------------------- 2. combinações
-def gerar_combinacoes(grupos: dict[str, list[Peca]], ctx: Contexto) -> list[Look]:
+def _nomes_categorias(categorias: Iterable[str], papel: str | None = None) -> str:
+    cats = tuple(categorias)
+    if papel and set(cats) == {c.chave for c in CATEGORIAS if c.papel == papel}:
+        return _NOME_PAPEL.get(papel, papel)
+    return ", ".join(POR_CHAVE[c].rotulo.lower() for c in cats if c in POR_CHAVE)
+
+
+def aplicar_pecas_pedidas(pecas, ctx):
+    restantes = list(pecas)
+    avisos: list[str] = []
+    cores_por_papel = dict(ctx.cores_pedidas)
+    for papel, categorias in ctx.pecas_pedidas:
+        candidatas = [p for p in restantes
+                      if p.disponivel and p.papel == papel and p.categoria in categorias]
+        if not candidatas:
+            avisos.append(f"Você pediu peça do tipo {_nomes_categorias(categorias, papel)}, mas não há "
+                          "nenhuma disponível no guarda-roupa; ignorei esse pedido.")
+            continue
+        cores = cores_por_papel.get(papel, ())
+        if cores:
+            na_cor = [p for p in candidatas if p.cor_nome.lower() in cores]
+            if na_cor:
+                ids_ok = {p.id for p in na_cor}
+                restantes = [p for p in restantes if p.papel != papel or p.id in ids_ok]
+                continue
+            avisos.append(f"Você pediu {_nomes_categorias(categorias, papel)} na cor {', '.join(cores)}, "
+                          "mas não há nessa cor no guarda-roupa; mantive outras cores disponíveis.")
+        restantes = [p for p in restantes
+                     if p.papel != papel or p.categoria in categorias]
+
+    for papel, categorias in ctx.pecas_excluidas:
+        if not any(p.disponivel and p.papel == papel and p.categoria in categorias
+                   for p in restantes):
+            continue
+        filtradas = [p for p in restantes
+                     if p.papel != papel or p.categoria not in categorias]
+        if papel in ("superior", "inferior", "calcado") and not any(
+            p.disponivel and p.papel == papel for p in filtradas
+        ):
+            avisos.append(f"Você pediu sem {_nomes_categorias(categorias, papel)}, mas é a única opção "
+                          "disponível no guarda-roupa; ignorei essa restrição.")
+            continue
+        restantes = filtradas
+    return restantes, avisos
+
+
+def gerar_combinacoes(grupos: dict[str, list[Peca]], ctx: Contexto,
+                      exige_sobreposicao: bool | None = None) -> list[Look]:
     """Produto cartesiano superior × inferior × calçado, mais a sobreposição.
 
     A sobreposição é obrigatória no frio (quando existe no acervo), opcional na
@@ -269,13 +349,15 @@ def gerar_combinacoes(grupos: dict[str, list[Peca]], ctx: Contexto) -> list[Look
     """
     temp = ctx.temperatura_efetiva
     disponiveis = grupos.get("sobreposicao", [])
+    exigir = ctx.exige_sobreposicao if exige_sobreposicao is None else exige_sobreposicao
 
     sobreposicoes: Sequence[Peca | None]
-    if ctx.pede_sobreposicao and disponiveis:
+    if (ctx.pede_sobreposicao or exigir) and disponiveis:
         sobreposicoes = disponiveis
     elif ctx.pede_sobreposicao:
         sobreposicoes = [None]          # sem casaco no acervo: recomenda mesmo assim
-    elif disponiveis and ((temp is not None and temp < LIMIAR_SOBREPOSICAO_OPCIONAL)
+    elif disponiveis and ((temp is None and ctx.evento != "praia")
+                          or (temp is not None and temp < LIMIAR_SOBREPOSICAO_OPCIONAL)
                           or ctx.formalidade_alvo >= 4):
         sobreposicoes = [None, *disponiveis]
     else:
@@ -569,25 +651,30 @@ def _diversificar(candidatos: list[Look], quantidade: int) -> list[Look]:
 
 
 # ------------------------------------------------------------ 3d. acessórios
-def _acrescentar_acessorios(looks: list[Look], disponiveis: list[Peca]) -> None:
+def _acrescentar_acessorios(looks: list[Look], disponiveis: list[Peca],
+                            pedidos: Iterable[str] = ()) -> None:
     """Até dois acessórios por look, um por região do corpo, que combinem em cor.
 
     Entram depois da escolha dos looks e não mexem no score: acessório é
     acabamento, não critério — e assim o motor continua explicável pelas cinco
     parcelas. Um mesmo acessório só se repete entre looks se não houver outro.
+    Acessórios explicitamente pedidos têm prioridade e ignoram o corte de cor.
     """
+    pedidas = set(pedidos)
     usados: set[str] = set()
     for look in looks:
         base = [cor_efetiva(p) for p in look.pecas.values()]
         avaliados = []
         for a in disponiveis:
-            if (a.categoria == "cinto"
+            pedido = a.categoria in pedidas
+            if (not pedido and a.categoria == "cinto"
                     and look.pecas["inferior"].categoria not in _INFERIOR_COM_CINTO):
                 continue
             cor, neutra = cor_efetiva(a)
             nota = sum(harmonia(cor, neutra, c, n) for c, n in base) / len(base)
-            if nota >= 0.75:
-                avaliados.append((nota - (0.2 if a.id in usados else 0)
+            if pedido or nota >= 0.75:
+                bonus = 10.0 if pedido else 0.0
+                avaliados.append((bonus + nota - (0.2 if a.id in usados else 0)
                                   - 0.03 * a.usos_recentes, a))
         avaliados.sort(key=lambda par: par[0], reverse=True)
         regioes: set[str] = set()
@@ -624,8 +711,15 @@ def recomendar_com_avisos(
     """
     pesos = normalizar_pesos(pesos)
     preferidas = preferidas or {}
-    pecas = list(pecas)
-    grupos, avisos = _filtrar_com_degradacao(pecas, ctx)
+    originais = list(pecas)
+    pecas, avisos = aplicar_pecas_pedidas(originais, ctx)
+    papeis_atendidos = {
+        papel for papel, categorias in ctx.pecas_pedidas
+        if any(p.disponivel and p.papel == papel and p.categoria in categorias
+               for p in pecas)
+    }
+    grupos, degradacao = _filtrar_com_degradacao(pecas, ctx, papeis_atendidos)
+    avisos += degradacao
 
     faltando = [p for p in ("superior", "inferior", "calcado") if not grupos[p]]
     if faltando:
@@ -636,20 +730,25 @@ def recomendar_com_avisos(
     grupos["sobreposicao"] = _melhores(grupos["sobreposicao"], TOP_N_SOBREPOSICAO,
                                        ctx, pesos, preferidas)
 
+    exigir_sob = "sobreposicao" in papeis_atendidos
     candidatos = [pontuar(l, ctx, pesos, preferidas)
-                  for l in gerar_combinacoes(grupos, ctx)]
+                  for l in gerar_combinacoes(grupos, ctx, exige_sobreposicao=exigir_sob)]
     candidatos.sort(key=lambda l: l.score, reverse=True)
 
     escolhidos = _diversificar(candidatos, quantidade)
-    _acrescentar_acessorios(escolhidos, grupos["acessorio"])
+    acessorios_pedidos = [c for papel, cats in ctx.pecas_pedidas
+                          if papel == "acessorio" for c in cats]
+    _acrescentar_acessorios(escolhidos, grupos["acessorio"], acessorios_pedidos)
 
     if (ctx.estilo and escolhidos
             and nota_estilo_pedido(escolhidos[0], ctx.estilo) < ESTILO_ATENDIDO):
         rotulo = ESTILOS[ctx.estilo]["rotulo"].lower() if ctx.estilo in ESTILOS else ctx.estilo
         avisos.append(f"Seu guarda-roupa não tem peças suficientes para um look {rotulo} "
                       "neste contexto; estas são as combinações mais próximas.")
-    if ctx.pede_sobreposicao and not grupos["sobreposicao"]:
-        avisos.append("Está frio e não há sobreposição disponível no guarda-roupa; "
+    sobreposicao_excluida = any(papel == "sobreposicao" for papel, _ in ctx.pecas_excluidas)
+    if (ctx.pede_sobreposicao and not sobreposicao_excluida
+            and not grupos["sobreposicao"]):
+        avisos.append("Está frio e não há terceira peça disponível no guarda-roupa; "
                       "os looks vão sem agasalho.")
     return Resultado(looks=escolhidos, avisos=avisos)
 

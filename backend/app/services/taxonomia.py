@@ -60,11 +60,6 @@ CATEGORIAS: tuple[Categoria, ...] = (
     Categoria("camisa-social", "Camisa social", "superior", 5, 12, 38,
               prompts=("a photo of a formal dress shirt", "a white business shirt"),
               genero="f"),
-    Categoria("moletom", "Moletom", "superior", 2, 5, 22,
-              prompts=("a photo of a sweatshirt", "a hoodie"),
-              esportiva=True, urbana=True),
-    Categoria("sueter", "Suéter", "superior", 3, 2, 20,
-              prompts=("a photo of a knitted sweater", "a wool pullover")),
     # ------------------------------------------------------------- inferior
     Categoria("bermuda", "Bermuda", "inferior", 1, 22, 45,
               prompts=("a photo of shorts", "casual bermuda shorts"),
@@ -97,7 +92,8 @@ CATEGORIAS: tuple[Categoria, ...] = (
               prompts=("a photo of flip flops", "rubber sandals")),
     Categoria("sandalia", "Sandália", "calcado", 1, 22, 45, resiste_chuva=False,
               prompts=("a photo of open sandals", "leather sandals"), genero="f"),
-    # --------------------------------------------------------- sobreposição
+    # ---------------------------------------- sobreposição (terceira peça)
+    # Opcionais: combinam por cima de camisetas/camisas.
     Categoria("jaqueta-jeans", "Jaqueta jeans", "sobreposicao", 2, 8, 22,
               prompts=("a photo of a denim jacket",),
               genero="f", urbana=True, denim=True),
@@ -110,6 +106,11 @@ CATEGORIAS: tuple[Categoria, ...] = (
               prompts=("a photo of a blazer", "a suit jacket")),
     Categoria("casaco", "Casaco", "sobreposicao", 3, -5, 16,
               prompts=("a photo of a winter coat", "a heavy overcoat")),
+    Categoria("moletom", "Moletom", "sobreposicao", 2, 5, 22,
+              prompts=("a photo of a sweatshirt", "a hoodie"),
+              esportiva=True, urbana=True),
+    Categoria("sueter", "Suéter", "sobreposicao", 3, 2, 20,
+              prompts=("a photo of a knitted sweater", "a wool pullover")),
     # ------------------------------------------------------------ acessório
     # Sempre opcionais: o look existe sem eles. Entram depois da combinação
     # principal, no máximo um por região do corpo.
@@ -133,7 +134,10 @@ CATEGORIAS: tuple[Categoria, ...] = (
               regiao="pescoco", folga_formalidade=2),
     Categoria("mochila", "Mochila", "acessorio", 2, -10, 45,
               prompts=("a photo of a backpack",),
-              genero="f", esportiva=True, urbana=True, regiao="costas"),
+              genero="f", esportiva=True, urbana=True, regiao="bagagem"),
+    Categoria("bolsa", "Bolsa", "acessorio", 3, -10, 45,
+              prompts=("a photo of a crossbody bag", "a shoulder bag or tote bag"),
+              genero="f", urbana=True, regiao="bagagem", folga_formalidade=2),
 )
 
 POR_CHAVE: dict[str, Categoria] = {c.chave: c for c in CATEGORIAS}
@@ -156,7 +160,7 @@ DRESS_CODE: dict[str, dict] = {
                   "vetadas": ("chinelo", "sandalia", "calca-jeans", "calca-sarja",
                               "polo", "camisa-casual", "bota", "mocassim",
                               "jaqueta-jeans", "jaqueta-couro", "cinto", "oculos",
-                              "cachecol", "relogio")},
+                              "cachecol", "relogio", "bolsa")},
     "praia":     {"rotulo": "Praia ou piscina",      "formalidade": 1,
                   "preferidas": ("regata", "camiseta", "bermuda", "chinelo",
                                  "sandalia", "bone", "oculos"),
@@ -177,7 +181,7 @@ DRESS_CODE: dict[str, dict] = {
     "formal":    {"rotulo": "Evento formal",         "formalidade": 5,
                   "preferidas": ("camisa-social", "calca-social", "sapato-social",
                                  "blazer"),
-                  "vetadas": ("bone", "mochila", "oculos")},
+                  "vetadas": ("bone", "mochila", "oculos", "bolsa")},
 }
 
 EVENTO_PADRAO = "casual"

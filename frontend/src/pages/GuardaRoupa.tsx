@@ -19,7 +19,8 @@ const ABAS_PAPEL = [
   { chave: 'superior', rotulo: 'CAMISETAS' },
   { chave: 'inferior', rotulo: 'CALÇAS' },
   { chave: 'calcado', rotulo: 'SAPATOS' },
-  { chave: 'sobreposicao', rotulo: 'OUTROS' },
+  { chave: 'sobreposicao', rotulo: 'TERCEIRA PEÇA' },
+  { chave: 'acessorio', rotulo: 'ACESSÓRIOS' },
 ]
 
 /** Funcionalidade 6.3.1: consulta, filtro por categoria/busca, disponibilidade e remoção. */

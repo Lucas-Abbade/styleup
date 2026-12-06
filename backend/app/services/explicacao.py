@@ -111,7 +111,7 @@ def por_template(look: Look, ctx: Contexto, evento: str | None = None) -> str:
         elif temp < LIMIAR_SOBREPOSICAO:
             partes.append(f"a opção mais quente do guarda-roupa para os {temp:.0f} °C "
                           "previstos — vale levar um agasalho, porque não há "
-                          "sobreposição cadastrada")
+                          "terceira peça cadastrada")
         elif temp > 28:
             partes.append(f"leve para os {temp:.0f} °C previstos")
         else:

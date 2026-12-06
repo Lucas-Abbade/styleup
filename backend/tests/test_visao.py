@@ -176,3 +176,24 @@ def test_aquecimento_sem_dependencias_marca_indisponivel(monkeypatch):
     monkeypatch.setitem(visao._estado, "situacao", "frio")
     visao.aquecer()
     assert visao.estado()["situacao"] == "indisponivel"
+
+
+def test_analise_sem_clip_mantem_recorte_e_cor_real(monkeypatch):
+    recortada, mascara = _recorte_vermelho()
+    monkeypatch.setattr(visao, "validar", lambda img: None)
+    monkeypatch.setattr(visao, "segmentar", lambda img: (recortada, mascara))
+    monkeypatch.setattr(visao, "_modelo_clip", lambda: (_ for _ in ()).throw(
+        visao.VisaoIndisponivel("sem clip")))
+    foto = io.BytesIO()
+    Image.new("RGB", (300, 200), "white").save(foto, "PNG")
+    r = visao.analisar(foto.getvalue())
+    assert r["categoria"] == CATEGORIAS[0].chave and r["confianca_baixa"] is True
+    assert r["cor_nome"] == "vermelho" and r["recorte"].startswith("data:image/webp")
+
+    # sem rembg nem clip: ainda devolve a cor da região central sem quebrar
+    monkeypatch.setattr(visao, "segmentar", lambda img: (_ for _ in ()).throw(
+        visao.VisaoIndisponivel("sem rembg")))
+    azul = io.BytesIO()
+    Image.new("RGB", (300, 200), (30, 80, 190)).save(azul, "PNG")
+    r2 = visao.analisar(azul.getvalue())
+    assert r2["cor_nome"] == "azul" and r2["recorte"] is None

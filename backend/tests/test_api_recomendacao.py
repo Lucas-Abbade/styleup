@@ -79,6 +79,93 @@ def test_texto_livre_e_interpretado_e_devolvido(cliente, ana):
     assert contexto["entendido"] == ["Faculdade", "Minimalista", "20 °C"]
 
 
+def test_texto_livre_filtra_pecas_pedidas_e_avisa_ausencia(cliente, vazio):
+    for categoria, cor in (("camiseta", "branco"), ("calca-jeans", "azul"),
+                           ("bermuda", "preto"), ("tenis", "branco")):
+        assert cliente.post("/pecas", headers=vazio, json=nova_peca(categoria, cor)).status_code == 201
+
+    r_calca = cliente.post("/recomendacoes", headers=vazio,
+                           json={"texto": "quero um look com calça", "temperatura": 28}).json()
+    assert "Com calça" in r_calca["contexto"]["entendido"]
+    assert all(
+        any(p["categoria"] == "calca-jeans" for p in l["pecas"])
+        for l in r_calca["looks"]
+    )
+
+    r_bermuda = cliente.post("/recomendacoes", headers=vazio,
+                             json={"texto": "de bermuda, sem calça", "temperatura": 28}).json()
+    assert "Com bermuda" in r_bermuda["contexto"]["entendido"]
+    assert all(
+        any(p["categoria"] == "bermuda" for p in l["pecas"])
+        for l in r_bermuda["looks"]
+    )
+
+    r_bota = cliente.post("/recomendacoes", headers=vazio,
+                          json={"texto": "com bota", "temperatura": 25}).json()
+    assert r_bota["looks"]
+    assert any("não há nenhuma disponível" in a for a in r_bota["avisos"])
+
+    # cenário real a 31,4 °C: calça social em casual (gap 3), cor pedida e negação isolada
+    for categoria, cor, form in (("camiseta", "azul", 1), ("calca-social", "preto", 5)):
+        assert cliente.post("/pecas", headers=vazio,
+                            json=nova_peca(categoria, cor, formalidade=form)).status_code == 201
+
+    r_acad = cliente.post("/recomendacoes", headers=vazio,
+                          json={"evento": "academia", "texto": "quero um look com calça",
+                                "temperatura": 31.4})
+    assert r_acad.status_code == 200
+    assert all(
+        any(p["categoria"].startswith("calca-") for p in l["pecas"])
+        for l in r_acad.json()["looks"]
+    )
+
+    r_social = cliente.post("/recomendacoes", headers=vazio,
+                            json={"texto": "quero um look com calça social", "temperatura": 31.4})
+    assert r_social.status_code == 200
+    assert all(
+        any(p["categoria"] == "calca-social" for p in l["pecas"])
+        for l in r_social.json()["looks"]
+    )
+    assert r_social.json()["avisos"]
+
+    r_azul = cliente.post("/recomendacoes", headers=vazio,
+                          json={"texto": "quero um look com camiseta azul", "temperatura": 31.4}).json()
+    assert "Com camiseta azul" in r_azul["contexto"]["entendido"]
+    assert all(
+        any(p["categoria"] == "camiseta" and p["cor_nome"] == "azul" for p in l["pecas"])
+        for l in r_azul["looks"]
+    )
+
+    r_sem = cliente.post("/recomendacoes", headers=vazio,
+                         json={"evento": "academia", "texto": "quero um look sem bermuda",
+                               "temperatura": 31.4}).json()
+    assert "Sem bermuda" in r_sem["contexto"]["entendido"]
+    assert all(
+        all(p["categoria"] != "bermuda" for p in l["pecas"])
+        for l in r_sem["looks"]
+    )
+
+    r_blazer = cliente.post("/recomendacoes", headers=vazio,
+                            json={"texto": "quero um look com blazer", "temperatura": 31.4}).json()
+    assert len(r_blazer["avisos"]) == 1 and "blazer" in r_blazer["avisos"][0]
+
+    r_terceira = cliente.post("/recomendacoes", headers=vazio,
+                              json={"texto": "quero um look com terceira peça", "temperatura": 25}).json()
+    assert any("terceira peça" in a and "não há nenhuma disponível" in a
+               for a in r_terceira["avisos"])
+
+    assert cliente.post("/pecas", headers=vazio, json=nova_peca("moletom", "cinza")).status_code == 201
+    assert cliente.post("/pecas", headers=vazio, json=nova_peca("bolsa", "preto")).status_code == 201
+    r_camada = cliente.post(
+        "/recomendacoes", headers=vazio,
+        json={"texto": "quero camiseta branca com moletom cinza, sem acessórios", "temperatura": 20},
+    ).json()
+    pecas_look = r_camada["looks"][0]["pecas"]
+    assert any(p["categoria"] == "camiseta" and p["papel"] == "superior" for p in pecas_look)
+    assert any(p["categoria"] == "moletom" and p["papel"] == "sobreposicao" for p in pecas_look)
+    assert all(p["papel"] != "acessorio" for p in pecas_look)
+
+
 def test_inspiracoes_viram_contexto(cliente, ana):
     chaves = [i["chave"] for i in cliente.get("/inspiracoes").json()]
     assert chaves == ["trabalho-faculdade", "role-balada", "dias-frios", "verao",
@@ -197,7 +284,12 @@ def test_metricas_sao_por_usuario(cliente, ana, bruno):
                         json={"look_id": look["id"], "aprovado": True}).status_code == 404
 
 
-def test_feedback_ajusta_os_pesos_uma_vez_por_voto(cliente, ana):
+def test_feedback_ajusta_os_pesos_uma_vez_por_voto(cliente, ana, monkeypatch):
+    import dataclasses
+    from app.config import config
+    from app.routers import feedback
+    monkeypatch.setattr(feedback, "config", dataclasses.replace(config, aprender_pesos=True))
+
     look = cliente.post("/recomendacoes", headers=ana, json={"evento": "casual"}).json()["looks"][0]
     corpo = {"look_id": look["id"], "aprovado": True}
     primeiro = cliente.post("/feedback", headers=ana, json=corpo).json()["pesos"]
@@ -207,6 +299,15 @@ def test_feedback_ajusta_os_pesos_uma_vez_por_voto(cliente, ana):
     assert repetido == primeiro                       # tocar de novo não reensina
     mudou = cliente.post("/feedback", headers=ana, json={**corpo, "aprovado": False}).json()["pesos"]
     assert mudou != primeiro
+
+
+def test_feedback_nao_altera_pesos_por_padrao(cliente, ana):
+    padrao = {"ocasiao": 0.3, "clima": 0.25, "cor": 0.2, "estilo": 0.15, "variedade": 0.1}
+    look = cliente.post("/recomendacoes", headers=ana, json={"evento": "casual"}).json()["looks"][0]
+    r = cliente.post("/feedback", headers=ana, json={"look_id": look["id"], "aprovado": False})
+    assert r.status_code == 200 and r.json()["pesos"] == padrao
+    assert cliente.get("/perfil", headers=ana).json()["pesos"] == padrao
+    assert cliente.get("/metricas", headers=ana).json()["consultas_avaliadas"] == 1
 
 
 def test_look_sem_parcelas_nao_divide_por_zero(cliente, ana):
